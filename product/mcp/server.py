@@ -714,13 +714,23 @@ def get_trade_plan(plan_id: str, view: str = "full") -> dict:
     revisions in order), reviews, choices, active, active_reason (active | abandoned | exit_review | cap_passed |
     not_yet_frozen), cap_date, report_markdown, report_integrity (ok | missing | mismatch: the report is looked up by
     id under the plan-reports directory and its sha256 checked against the frozen hash; on mismatch the text is
-    withheld)}. view=thesis (step one of a review, before looking at price): {found, plan_id, view, ticker, plan
+    withheld), position_status}. position_status is the paper position of the plan line COMPUTED BY PYTHON (use it,
+    do not work it out yourself): {status (ok | price_unavailable | settle_error), as_of (last completed session it is
+    computed at: live = today from 16:00 New York else yesterday; replay = the replay date), last_session, line_status
+    (open | closed | pending | unfilled | expired_unfilled | not_fillable | cancelled_before_fill |
+    cancelled_stop_before_fill | not_settleable), fill {filled, date, price, method, shares, valid_sessions,
+    sessions_scanned}, remaining_shares (after stops / REDUCE / EXIT), last_close, last_close_date, unrealized_pnl
+    ((last_close - fill price) x remaining_shares, before costs), unrealized_r (unrealized_pnl / r0), r0,
+    shares_planned, stop_in_effect (the current price_invalidation, for the next close), flags, reason, basis}.
+    unrealized_r is null whenever nothing is held (not filled, closed, not settleable) and `reason` says why; with
+    status price_unavailable every number is null (never read it as 0). It fetches prices, so it may take a few
+    seconds. view=thesis (step one of a review, before looking at price): {found, plan_id, view, ticker, plan
     (thesis, market_misread, catalyst, abandon_facts, hold_basis, review_dates, frozen_at), cap_date, current
     (version, hold_basis, review_dates, abandon_facts), reviews (review_id, thesis_verdict, reviewed_at_effective,
-    non-price evidence)}: no report text, no entry/price_invalidation/r0/shares, no action or action_reason; use
-    view=full afterwards for the price side. Other view values: VIEW_INVALID. {found: false} when unknown. Always
-    read by plan_id: the same ticker can have several plans over time."""
-    return plan_ledger.get_trade_plan(plan_id, view=view)
+    non-price evidence)}: no report text, no entry/price_invalidation/r0/shares, no action or action_reason, no
+    position_status; use view=full afterwards for the price side. Other view values: VIEW_INVALID. {found: false}
+    when unknown. Always read by plan_id: the same ticker can have several plans over time."""
+    return plan_ledger.get_trade_plan(plan_id, view=view, position=view == "full")
 
 
 @server.tool(annotations=READ_ONLY)

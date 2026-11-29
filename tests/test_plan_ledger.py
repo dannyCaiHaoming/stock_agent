@@ -529,7 +529,8 @@ class ReviewTests(LedgerCase):
         pid = plan["plan_id"]
         self.refuse("EFFECTIVE_NOT_AFTER_FROZEN", plan_ledger.save_plan_review,
                     **review_args(pid, replay_as_of="2026-03-02"))
-        self.refuse("EFFECTIVE_NOT_AFTER_FROZEN", plan_ledger.save_plan_review,
+        # before the freeze: the plan is in this write's future (rework 4: same fixed message as any later record)
+        self.refuse("HISTORY_WRITE_CONFLICT", plan_ledger.save_plan_review,
                     **review_args(pid, replay_as_of="2026-03-01"))
         self.refuse("PLAN_REPLAY_MISMATCH", plan_ledger.save_plan_review, **review_args(pid, replay_as_of=None))
         self.review(pid, thesis_verdict="weakened", action="HOLD", replay_as_of="2026-03-06",
@@ -698,7 +699,7 @@ class ReplayVisibilityTests(LedgerCase):
 
     def test_choice_has_an_effective_time(self):
         plan = self.save()
-        self.refuse_choice("EFFECTIVE_NOT_AFTER_FROZEN", plan["plan_id"], plan["plan_id"], "declined", "x", day="2026-03-01")
+        self.refuse_choice("HISTORY_WRITE_CONFLICT", plan["plan_id"], plan["plan_id"], "declined", "x", day="2026-03-01")
         out = self.choose(plan["plan_id"], plan["plan_id"], "declined", "没买", day="2026-03-05")
         self.assertEqual(out["effective_at"], "2026-03-06T04:59:59Z")
         self.assertEqual(self.rows("choice")[0]["effective_at"], "2026-03-06T04:59:59Z")
@@ -806,6 +807,45 @@ class ReworkTwoTests(LedgerCase):
         # a reference to a review that is not effective yet is still refused
         review2 = self.review(plan2["plan_id"], replay_as_of="2026-03-10", evidence=[evidence("2026-03-08")])
         self.refuse_choice("HISTORY_WRITE_CONFLICT", plan2["plan_id"], review2["review_id"], "followed", "", day="2026-03-05")
+
+
+class ReworkFourLedgerTests(LedgerCase):
+    """Rework 4 #6: a replay write before the plan's own freeze is HISTORY_WRITE_CONFLICT, with or without later records."""
+
+    MESSAGE = "HISTORY_WRITE_CONFLICT: this plan has records after the replay cutoff"
+
+    def attempts(self, pid):
+        """Every kind of write, effective 2026-03-04, i.e. before a plan frozen 2026-03-05."""
+        return [
+            lambda: plan_ledger.revise_trade_plan(pid, "x", ["s"], {"price_invalidation": 91.0}, replay_as_of="2026-03-04"),
+            lambda: plan_ledger.save_plan_review(**review_args(pid, replay_as_of="2026-03-04", thesis_verdict="unchanged",
+                                                               action="HOLD", evidence=[evidence("2026-03-03")])),
+            lambda: self.choose(pid, pid, "followed", "", day="2026-03-04"),
+            lambda: self.choose(pid, pid, "abandoned", "x", day="2026-03-04"),
+        ]
+
+    def messages(self, pid):
+        out = []
+        for call in self.attempts(pid):
+            before = self.rows()
+            with self.assertRaises(DecisionLogError) as ctx:
+                call()
+            self.assertEqual(self.rows(), before)
+            out.append(str(ctx.exception))
+        return out
+
+    def test_plan_frozen_after_the_write_gives_the_same_message_with_or_without_later_records(self):
+        alone = self.save(replay_as_of="2026-03-05", review_dates=["2026-03-20"])["plan_id"]
+        self.assertEqual(self.messages(alone), [self.MESSAGE] * 4)
+        busy = self.save(ticker="AMD", replay_as_of="2026-03-05", review_dates=["2026-03-20"])["plan_id"]
+        self.review(busy, replay_as_of="2026-03-09", evidence=[evidence("2026-03-08")])
+        self.assertEqual(self.messages(busy), [self.MESSAGE] * 4)
+
+    def test_same_instant_rules_are_unchanged(self):
+        pid = self.save(replay_as_of="2026-03-05", review_dates=["2026-03-20"])["plan_id"]
+        self.refuse("EFFECTIVE_NOT_AFTER_FROZEN", plan_ledger.revise_trade_plan, pid, "x", ["s"], {"hold_basis": "h"},
+                    replay_as_of="2026-03-05")
+        self.choose(pid, pid, "followed", "", day="2026-03-05")      # a choice may share the freeze instant
 
 
 class EvidenceTimeTests(LedgerCase):

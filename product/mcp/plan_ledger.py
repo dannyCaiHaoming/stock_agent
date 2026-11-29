@@ -16,7 +16,7 @@ numbers hold when two sessions write at once.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 import fcntl
 import hashlib
 import json
@@ -365,17 +365,19 @@ def _effective_for(bundle: dict[str, Any], replay_as_of: str | None, *, same_tim
                    ) -> tuple[datetime, datetime]:
     """(decided_at, effective) for a follow-up record on an existing plan; replay-ness must match the plan.
 
-    A write is refused when the plan already has any revision, review or choice effective after this effective
-    time: in a replay that is the future, and the message says nothing about what the later records are.
-    `same_time_ok` (choices only) lets the effective time equal the freeze time of the plan it refers to."""
+    A write is refused when the plan itself was frozen after this effective time, or already has any revision, review
+    or choice effective after it: in a replay that is the future, and the same fixed message is used in every case, so
+    it says nothing about whether later records exist or what they are (rework 4: a plan frozen later no longer gives
+    EFFECTIVE_NOT_AFTER_FROZEN). `same_time_ok` (choices only) lets the effective time equal the freeze time of the
+    plan it refers to; revisions and reviews at exactly the freeze time are EFFECTIVE_NOT_AFTER_FROZEN."""
     plan = bundle["plan"]
     decided_at, effective = _decision_times(replay_as_of)
     _check_session(plan, effective != decided_at)
-    later = [_dt(r["effective_at"]) for r in bundle["revisions"]] \
+    later = [_dt(plan["frozen_at"])] + [_dt(r["effective_at"]) for r in bundle["revisions"]] \
         + [_dt(r["reviewed_at_effective"]) for r in bundle["reviews"]] + [_choice_time(c) for c in bundle["choices"]]
     if any(moment > effective for moment in later):
         raise DecisionLogError("HISTORY_WRITE_CONFLICT: this plan has records after the replay cutoff")
-    if effective < _dt(plan["frozen_at"]) or (effective == _dt(plan["frozen_at"]) and not same_time_ok):
+    if effective == _dt(plan["frozen_at"]) and not same_time_ok:
         raise DecisionLogError("EFFECTIVE_NOT_AFTER_FROZEN: the follow-up must be effective after the plan was frozen")
     return decided_at, effective
 
@@ -661,9 +663,82 @@ def _thesis_view(plan: dict[str, Any], bundle: dict[str, Any], current: dict[str
                         for r in bundle["reviews"]]}
 
 
-def get_trade_plan(plan_id: str, view: str = "full") -> dict[str, Any]:
+POSITION_CALENDAR = "SPY"     # trading calendar, as in scripts/score-plans.py
+POSITION_BASIS = ("plan line of the three-line settlement (same rules and prices as scripts/score-plans.py: limit "
+                  "order fill, stop on a close at or below the price invalidation then next open, reviews at the next "
+                  "open, cap), computed by Python at the last completed session on or before as_of; prices as traded "
+                  "(splits restored), costs excluded from unrealized_pnl")
+
+
+def _price_cutoff(replay_session: bool, today: date, now: datetime | None = None) -> str:
+    """The last completed session date the position is computed at: the replay date in a replay; live: today from
+    16:00 New York, else yesterday (a weekend or holiday simply has no bar, so the last bar before it is used)."""
+    if replay_session:
+        return today.isoformat()
+    ny = (now or datetime.now(UTC)).astimezone(NY)
+    return (ny.date() if ny.time() >= time(16, 0) else ny.date() - timedelta(days=1)).isoformat()
+
+
+def position_status(bundle: dict[str, Any], replay_session: bool, today: date, *,
+                    now: datetime | None = None) -> dict[str, Any]:
+    """Paper position of the plan line at the review cutoff, computed here (not by the model): prices from
+    data_tools.get_price_history (with as_of, SPY calendar), plan_math.as_traded and plan_math.settle on the records of
+    `bundle` (already cut at the session cutoff), then plan_math.position_snapshot. A price failure is
+    status "price_unavailable" with every number None (never 0); a settlement error is "settle_error"."""
+    from product.deterministic import decision_scoring as ds
+    from product.deterministic import plan_math
+    from product.mcp import data_tools
+
+    plan = bundle["plan"]
+    as_of = _price_cutoff(replay_session, today, now)
+    out: dict[str, Any] = {"status": "ok", "as_of": as_of, "basis": POSITION_BASIS, "r0": plan["r0"],
+                           "shares_planned": plan["shares_planned"],
+                           "stop_in_effect": _current(bundle)["price_invalidation"],
+                           "last_session": None, "line_status": None, "fill": None, "remaining_shares": None,
+                           "last_close": None, "last_close_date": None, "unrealized_pnl": None, "unrealized_r": None,
+                           "flags": [], "reason": None}
+    frozen_day = _dt(plan["frozen_at"]).astimezone(NY).date()
+    start = (min(frozen_day, date.fromisoformat(as_of)) - timedelta(days=15)).isoformat()
+    prepared = {}
+    try:
+        for ticker in (plan["ticker"], POSITION_CALENDAR):
+            got = data_tools.get_price_history(ticker, start=start, end=as_of, as_of=as_of, max_rows=6000)
+            prepared[ticker] = plan_math.as_traded(got, as_of)
+    except Exception as exc:  # noqa: BLE001 - reported as price_unavailable, never as a zero position
+        out.update(status="price_unavailable",
+                   reason=f"prices unavailable, position not computed: {type(exc).__name__}: {exc}"[:300])
+        return out
+    eff = as_of
+    for ticker, prep in prepared.items():
+        if prep["dropped"]:    # an unfinished session is not used: the position is computed at the session before it
+            eff = min(eff, (date.fromisoformat(prep["dropped"]) - timedelta(days=1)).isoformat())
+            out["flags"].append("unfinished_session_dropped")
+    own = prepared[plan["ticker"]]
+    calendar = sorted({r[0] for r in prepared[POSITION_CALENDAR]["rows"]})
+    prices = ds.align_prices(calendar, own["rows"])
+    lows = {r[0]: r[3] for r in own["rows"]}
+    bars = plan_math.Bars(prices.dates, prices.open, prices.close, prices.adj, low=[lows.get(d) for d in prices.dates])
+    try:
+        settled = plan_math.settle(plan, bundle["revisions"], bundle["reviews"], bars, eff,
+                                   cost_bps_per_side=plan.get("cost_bps_per_side", plan_math.COST_BPS_PER_SIDE),
+                                   splits=own["splits"], unparsed_splits=own["unparsed_splits"])
+    except plan_math.PlanMathError as exc:
+        out.update(status="settle_error", as_of=eff, reason=f"settlement failed: {exc}"[:300])
+        return out
+    snapshot = plan_math.position_snapshot(settled, bars, plan["r0"])
+    flags = out["flags"] + snapshot.pop("flags")
+    close = datetime.combine(date.fromisoformat(eff), time(16, 0), tzinfo=NY)
+    if any(_dt(r["effective_at"]) > close for r in bundle["revisions"]) or \
+            any(_dt(r["reviewed_at_effective"]) > close for r in bundle["reviews"]):
+        flags.append("records_after_price_cutoff")   # e.g. a review today: it acts at an open after this cutoff
+    out.update(snapshot, as_of=eff, flags=sorted(set(flags)))
+    return out
+
+
+def get_trade_plan(plan_id: str, view: str = "full", position: bool = False) -> dict[str, Any]:
     """One plan as of the session cutoff. view=full: the frozen plan, its version chain, the current version, reviews,
-    choices and the report (with report_integrity). view=thesis: operating thesis and non-price evidence only."""
+    choices and the report (with report_integrity); with `position=True` (the MCP tool) also `position_status`
+    (see position_status; fetches prices). view=thesis: operating thesis and non-price evidence only, never a position."""
     plan_id = _text("plan_id", plan_id)
     if view not in VIEWS:
         raise DecisionLogError(f"VIEW_INVALID: one of {VIEWS}")
@@ -680,9 +755,12 @@ def get_trade_plan(plan_id: str, view: str = "full") -> dict[str, Any]:
         return _thesis_view(plan, bundle, current)
     active, reason = _status(bundle, today, cutoff)
     report, integrity = _read_report(plan, plan["plan_id"])
-    return {"found": True, "plan_id": plan_id, "plan": plan, "revisions": bundle["revisions"], "current": current,
-            "reviews": bundle["reviews"], "choices": bundle["choices"], "active": active, "active_reason": reason,
-            "cap_date": _cap_date(plan).isoformat(), "report_markdown": report, "report_integrity": integrity}
+    out = {"found": True, "plan_id": plan_id, "plan": plan, "revisions": bundle["revisions"], "current": current,
+           "reviews": bundle["reviews"], "choices": bundle["choices"], "active": active, "active_reason": reason,
+           "cap_date": _cap_date(plan).isoformat(), "report_markdown": report, "report_integrity": integrity}
+    if position:
+        out["position_status"] = position_status(bundle, replay_session, today)
+    return out
 
 
 def list_trade_plans(ticker: str | None = None, active_only: bool = True) -> dict[str, Any]:

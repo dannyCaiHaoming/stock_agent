@@ -140,3 +140,86 @@ bash -n scripts/dev-research.sh      OK
 - 子设计 `designs/position-lifecycle.md`“三线结算”仍写旧成交规则，需主会话把返工 3 规则并入。
 - 行情最低价来自 Yahoo 日线（未复权口径经拆股还原），“最低价触及上限”不等于限价单在该价位真的排到队，是纸面近似；真实数据未实测。
 - 未 commit；未调用模型；`dev-research.sh` 未改。
+
+## 返工 4（依据 astra 复查 3，`plans/position-lifecycle-rework4.md`）
+
+执行者：Opus 5.5 实现子 Agent，2026-11-28。基线 main `89d006b`。只改了返工文件列出的文件；未 commit、未调用模型、未运行 `dev-research.sh`、未启动子 Agent；测试全部在临时目录、行情 mock。
+
+**开工时的状态**：工作区里已有一份未完成的返工 4 改动（`data_tools.py`、`plan_math.py`，没有测试和证据）。逐条核对后保留了它的思路，并修正 5 处：① `_split_ratio` 用了未导入的 `InvalidOperation`，任何一个坏比例都会抛 `NameError`；② 无法解析拆股的 `[date, raw]` 原样放进返回，回放中经 MCP `get_price_history` 会泄露截止日之后的拆股日期，改为只报次数；③ 缓存被重新下载时先写缓存再解析，坏响应会盖掉好的缓存，改为先解析再写；④ 重新下载到同样内容时，之后每次读都会再下一次，改为把缓存的 `checked_at` 算作“看到这份内容的时间”；⑤ `_scan_entry` 仍按 `as_of >= cap_date` 判 `expired_unfilled`，与 #4 是同一个缺口，一并改掉。
+
+### 逐条改动
+1. **拆股比例无法解析（#1 高）**
+   - `data_tools._later_split_info`（新）：先按日期筛出适用的拆股（截止日之后、响应获取日及之前），再解析比例。比例先取 numerator/denominator，缺失或无效时退回 `splitRatio` 文本 `"N:M"`（`_split_ratio`，新）。两者都读不出时，不再当作 1:1 跳过，而是计入“无法解析”。可解析的拆股照常还原；无法解析的那一次不还原，价格保持原样。`_later_split_factor` 签名与行为不变，只包一层。
+   - 返回值只在有无法解析的拆股时多一个 `unparsed_splits_after_cutoff`（整数），并在 `provenance.notes` 追加一句 WARNING。**为什么不给日期**：这些拆股在截止日之后，回放会话里模型通过 MCP 工具就能看到，给日期就是泄露未来；调用方只需要知道“全部行情口径未知”。
+   - `plan_math.as_traded`（新，纯函数）：把一份 `get_price_history` 响应整理成结算用的当时口径。具体是丢弃 `end` 之后的行；有未完成标记时丢末行；丢弃晚于 `last_complete` 的行；还原 `end` 及之前的拆股。整理后有两个来源的日期进入 `unparsed_splits`：`end` 之前比例读不出的拆股；以及响应报了 `unparsed_splits_after_cutoff` 时，补一个 `end` 的次日（`settle` 只需要一个晚于冻结日的日期）。`split_factor`、`restore_split_prices` 原样从 `score-plans.py` 移到 `plan_math`，脚本里保留同名别名。
+   - `plan_math.settle`：拆股检查移到成交扫描之后、**任何**依赖价格的结论（成交、pending、unfilled、expired_unfilled、成交前止损撤单）返回之前。检查规则：扫描窗口内有可解析的拆股 → `split_in_window`；冻结日之后有不可解析的拆股 → `split_ratio_unparsed`；任一命中，三线都是 `not_settleable`。不看价格的两种到期照旧直接判 `expired_unfilled`：日历里根本没有冻结后的交易日，或者首个交易日已晚于 cap。
+   - `score-plans.py`：`PriceBook` 改用 `plan_math.as_traded`，把 `unparsed_splits` 传给 `settle`。评分截止日之后有比例读不出的拆股时，警告写“评分截止 X 之后有 N 次拆股比例无法解析……”。
+   - astra 反例已成测试：5 日挂单，cap 截到 1 日，首日高开 105、最低 103，第 2 日有不可解析拆股 → 三线 `not_settleable`。不带拆股时是 `expired_unfilled`。把同日的拆股换成可解析的 → `expired_unfilled`，因为首日价格已由调用方还原。可解析拆股落在窗口内 → `split_in_window`。
+2. **缓存的盘中末行（#2 高）**：**选重新获取**，并保留标记兜底。
+   - 规则：缓存命中时，取“最后一次看到这份内容的时间”（`checked_at`，没有则 `retrieved_at`）。若末行日期等于该时间的纽约日期、且该时间早于 16:00，同时现在已过该日收盘，就重新下载这个窗口。新内容解析成功且有行才写入缓存并使用，`retrieved_at` 记为这次下载的时间，与新下载一致。下载失败、内容无效或没有行时，继续用缓存，并把末行标成 `last_row_incomplete_session=true`。新下载时同一规则只做标记，现在带 `as_of` 也会标。
+   - 为什么选重新获取：缓存只在窗口结束于前天或更早时才会命中，此时该日早已收盘，重下一次就能拿到最终日线。只加标记的话，大多数调用方（market context、key moments、decision events、score-decisions……）根本不读这个标记，会继续静默使用午间的最低价和收盘；丢掉这一行则会白白损失一个其实已经完成的交易日。
+   - 常见情形不变：获取时刻晚于收盘时不重下，标记与改前相同（见下“回归”）。
+   - astra 反例已成测试：开盘 105、上限 101，午间最低 103，最终最低 100。午间缓存在之后读取时会被重下，`settle` 的结果从 `unfilled` 变成按 101 限价成交。重下失败的三种情形（HTTP 错误、`{}`、没有该日的行）都保留午间数据并带标记，而且之后网络恢复仍能替换。
+3. **成交前 EXIT（#3 中）**：照计划线只要有 EXIT 复核，并且它之后的第一个开盘不晚于挂单最后扫描到的交易日（`_first_exit_index`），就是 `cancelled_before_fill`，不再取决于之后有没有出现可成交价。持有与简单退出两条对照照原挂单扫描。挂单在 EXIT 生效的开盘之前已经结束（`unfilled`，或收盘触失效价被撤单）时，保持原结论。EXIT 的下一个开盘还不在日历里时，照计划线仍是 `pending`。成交日或成交之前生效的 EXIT 沿用原规则，取消照计划线。旧记录（无 `entry_valid_sessions`）不套用这条，保持返工 3“旧记录逐字不变”的约定。
+   - astra 反例：3 日挂单，开盘 105、最低 104，EXIT 3/3 盘后 → 3/4、3/5 两个截止点的照计划线都是 `cancelled_before_fill`（对照线分别为 `pending`、`unfilled`）；最后一日触价时对照线成交，照计划线结论仍不变。
+4. **非交易日冻结并到期（#4 中）**：`_calendar_end(dates, as_of)` 给出“日历已知覆盖到哪天”：末个交易日与 `as_of` 之间只有周末时为 `as_of`，否则为末个交易日（工作日没有行情，可能是假日也可能缺数据，按未知处理）。两处使用：没有冻结后交易日时的到期判断；`_scan_entry` 在日历用完时区分 `pending` 和 `expired_unfilled`（原为 `as_of >= cap_date`）。
+   - astra 反例：周六冻结、cap 为周日、周日评分、日历到周五 → `expired_unfilled`（新旧记录都如此）；周六评分仍是 `pending`；日历只到周四（缺周五）时为 `pending`。挂单开始后，cap 日前缺一个工作日时为 `pending`（改前是 `expired_unfilled`）；日历到达 cap 日，或已有 cap 之后的交易日，则为 `expired_unfilled`。
+5. **复核时的纸面持仓（#5 中）**：`plan_ledger.position_status(bundle, replay_session, today, *, now=None)`（新）由 Python 计算，`get_trade_plan(plan_id, view, position=False)` 新增 `position` 参数；MCP 工具 `server.get_trade_plan` 在 `view="full"` 时传 `position=True`，`view="thesis"` 不含此字段，也不取行情。
+   - 截止点（`_price_cutoff`）：实时为纽约 16:00 起取当天，否则取前一天（周末或假日自然用之前最后一根日线）；回放为回放日。
+   - 计算链：`data_tools.get_price_history` 取个股与 SPY（`start` = 冻结日与截止日中较早者 −15 天，`end` = `as_of` = 截止日）→ `plan_math.as_traded` → SPY 日历对齐（`decision_scoring.align_prices`）→ `plan_math.settle`（记录已按会话截止点截断）→ `plan_math.position_snapshot`（新，纯函数）取照计划线。规则与价格同 `score-plans.py`。未完成的交易日会被丢弃，截止点退到前一天，并标 `unfinished_session_dropped`。还有修订或复核生效于截止日收盘之后（例如今天盘中的 REDUCE，下一个开盘才执行）时，标 `records_after_price_cutoff`。
+   - 字段：`status`（`ok` | `price_unavailable` | `settle_error`）、`as_of`、`last_session`、`line_status`；`fill{filled, date, price, method, shares, valid_sessions?, sessions_scanned?}`，其中 `filled` 指照计划线是否买入；`remaining_shares`（已扣除止损、REDUCE、EXIT）、`last_close`、`last_close_date`；`unrealized_pnl` = (最后收盘 − 成交价) × 剩余股数，不含成本；`unrealized_r` = `unrealized_pnl` / R0；以及 `r0`、`shares_planned`、`stop_in_effect`（当前版本的失效价，作用于下一个收盘）、`flags`、`reason`、`basis`。
+   - 空仓（未成交、已平仓、成交前取消）时 `unrealized_*` 为 null，`reason` 写明原因，未成交的 `remaining_shares` 为 0；`not_settleable` 时价格类数字全部为 null。行情失败时 `status="price_unavailable"`，数字与 `fill` 全为 null（从不填 0），`reason` 带错误，视图其余部分照常返回。
+   - 用真实 IBM 行情（离线重放缓存）核对：回放日 2025-03-12，`open`，成交 265.71 × 54，收盘 249.63 → −868.32 / −0.871R（手算 (249.63−265.71)×54 = −868.32）；2025-03-14 为 `closed`，`unrealized_r` 为 null，`reason` 写止损卖出。
+6. **低（#6）**：`_effective_for` 把计划自身的 `frozen_at` 也算作“截止点之后的记录”：计划在本次写入的有效时间之后才冻结时，修订、复核、选择一律返回同一句 `HISTORY_WRITE_CONFLICT: this plan has records after the replay cutoff`，不再区分有没有后续记录。恰好与冻结同刻的修订和复核仍是 `EFFECTIVE_NOT_AFTER_FROZEN`，选择仍可同刻。
+
+### 对其他调用方的影响（`get_price_history`）
+| 调用方 | 常见情形 | 变化 |
+|---|---|---|
+| `calc_tools.technical_stats`（读标记，丢末行） | 不变 | 带 `as_of`=今天、盘中调用时现在会丢当日未完成行（改前只在不带 `as_of` 时丢）；缓存午间行只有在重下失败时才会被丢 |
+| `context_tools._market_context_history`、`decision_tools`（classify_decision_event）、`reference_tools.get_key_moments`、`calc_tools.pe_history` | 不变 | 不读标记；午间缓存的窗口会被重下一次，得到最终日线；`unparsed_splits_after_cutoff` 不读 |
+| `score-decisions.py`、`score-forecasts.py`、`score-group-forecasts.py`、`forward-select.py`、`build-*` | 不变 | 只受午间缓存重下影响（不带 `as_of`、`end` 在过去时同样走缓存） |
+| 所有带 `as_of` 的调用方 | 不变 | 拆股 numerator/denominator 缺失、但文本可读时，现在会还原（改前静默跳过）；都读不出时价格不变，多一个计数字段 |
+| `score-plans.py`、`get_trade_plan` 的 `position_status` | 不变（IBM、GS 逐字相同） | 读出“截止后有不可解析拆股”时，三线 `not_settleable` |
+
+### 接口变化
+- `data_tools.get_price_history`：可选键 `unparsed_splits_after_cutoff`（int，只在带 `as_of` 且 > 0 时出现）与 notes 警告；`last_row_incomplete_session` 带 `as_of` 时也会为 true；缓存的午间响应会被重下。新增内部函数 `_split_ratio`、`_later_split_info`、`_session_unfinished`。
+- `plan_math`：新增 `split_factor`、`restore_split_prices`、`as_traded`、`position_snapshot`、`_calendar_end`、`_first_exit_index`；`_scan_entry` 末参改为 `covered`；`settle` 签名不变，语义按上面 #1 #3 #4 调整。
+- `plan_ledger`：`get_trade_plan(..., position=False)`、`position_status(...)`、`_price_cutoff(...)`；#6 改变一个错误码（冻结之前的写入：`EFFECTIVE_NOT_AFTER_FROZEN` → `HISTORY_WRITE_CONFLICT`）。
+- MCP `get_trade_plan`：`view="full"` 多出 `position_status`，docstring 已写明字段，并说明“用它，不要自己推算；price_unavailable 不是 0”；`view="thesis"` 不变。
+- `score-plans.py`：输出格式不变；新增一种警告。
+
+### 回归
+- **常见情形逐字不变**：`tests/test_stock_data_tools.py::GOLDEN_COMMON` 是改前代码（`git show 89d006b:product/mcp/data_tools.py`）在 7 个场景上的完整输出：带 `as_of` 新下载并还原拆股、同一窗口走缓存、拆股晚于获取日、不带 `as_of`、当天收盘后获取（新下载、缓存、不带 `as_of`）。现代码输出与之完全相同。生成脚本：`.local/runs/rework4-20261128/gen_golden.py`。
+- **IBM、GS 真实数据**：`.local/runs/rework4-20261128/verify_ibm_gs.py` 把当时评分用的缓存原始字节（IBM `376de9e4…`、GS `dae8553b…`、SPY `6fb2f4fe…` / `b8c9e652…`）离线重放，经现在的 `data_tools` 和 `score-plans` 跑一遍。临时缓存放在运行目录，其他请求一律失败，不写 `.local/cache`、`.local/data`。两份 per-plan 段落与 `hist2-IBM/GS-noreview.md` 逐字相同：IBM 照计划 −1,267.30 / −1.271R，配对差 −1,290.93 / −1.295R；GS 照计划 −1,215.89 / −1.267R，配对差 +2,363.07 / +2.462R。`test_plan_math.WalkthroughRegressionTests` 另用合成日线固定这两组数字。
+- **MU**：`LegacyRecordTests` 的六组旧记录逐字快照（含 MU −1,161.81 / −1.236R）全部通过。
+- **新测试在改前代码上确实失败**：`.local/runs/rework4-20261128/against_head.py` 用 HEAD 的 `data_tools`、`plan_math` 跑本轮新增用例，12 个针对缺陷的用例在 HEAD 上失败、现在通过；“收盘后缓存不重下”“订单已结束的 EXIT 不改结论”“无合格交易日直接到期”这 3 个守护性用例新旧都通过。
+
+### 测试
+```
+.venv/bin/python -m unittest tests.test_plan_math tests.test_plan_ledger tests.test_plan_integration tests.test_decision_integration tests.test_decision_ledger tests.test_decision_scoring tests.test_decision_events tests.test_stock_data_tools -v
+Ran 389 tests ... OK        （返工 3 为 348；新增 41：plan_math +21、plan_ledger +2、plan_integration +9、stock_data_tools +9）
+bash -n scripts/dev-research.sh      OK
+.venv/bin/python -m unittest tests.test_key_moments_open      Ran 11 tests ... OK（也用 get_price_history，顺带跑）
+```
+新增与调整的用例：
+- `test_plan_math`
+  - `ReworkFourTests`（8）：#1 两个反例，以及拆股检查先于 pending / unfilled / 止损撤单；无合格交易日时不看拆股、直接到期；#3 反例，以及订单已结束或 EXIT 尚未执行时不改结论；#4 反例（新旧记录）；cap 前缺工作日；`_calendar_end`。
+  - `AsTradedTests`（4）、`PositionSnapshotTests`（7）：持仓、REDUCE 后按剩余股数、平仓、未成交、不可结算、过期收盘、旧记录。
+  - `WalkthroughRegressionTests`（2）：IBM、GS。
+- `test_plan_ledger`：`ReworkFourLedgerTests`（2）；`test_review_time_rules`、`test_choice_has_an_effective_time` 中冻结之前的写入改为期待 `HISTORY_WRITE_CONFLICT`。
+- `test_plan_integration`
+  - `PositionStatusCase`（8）：持仓手算；REDUCE 后 50 股 +0.150R（按原 100 股会算成 +0.300R）且失效价修订后 `stop_in_effect`=95；平仓不适用；未成交；两种行情失败都是 `price_unavailable` 且无 0；thesis 视图不取价；未完成交易日与截止后不可解析拆股；实时截止点与 `records_after_price_cutoff`。
+  - 评分侧：截止后不可解析拆股 → 三线 `not_settleable`。
+  - 原 `test_save_review_exit_reopen_chain` 的 full 视图改为 mock 行情：否则 `position_status` 会访问网络并写入真实 `.local/cache`。
+- `test_stock_data_tools`：`ReworkFourPriceTests`（9）：GOLDEN_COMMON；午间缓存重下与限价成交的差别；重下失败的三种情形；收盘后不重下；同内容重下后不再每次下载；新下载盘中标记；截止后不可解析拆股只报次数、不含日期与比例文本；比例文本兜底与 `_split_ratio` 的边界。
+
+### 未完成项与限制
+- 主会话负责：`trade-plan` / `plan-review` 两个 Skill 的文字（第二步改用 `position_status.unrealized_r` 算浮盈 R，空仓写“不适用”，`price_unavailable` 写“无法确认”；“跌破”改为“收盘低于或等于”），以及子设计旧段落的注明。
+- 假日不建模：工作日缺行情一律按未知处理。因此工作日假日（如感恩节）当晚冻结、当天到期的计划，要等下一个交易日出现才判 `expired_unfilled`（返工 2 的“日历到冻结日即到期”会更早给出结论，但会把缺数据当成休市）。
+- 成交后的 cap 交易日仍取日历中不晚于 cap 日的最后一天：日历在 cap 日前缺工作日时可能提前按 cap 离场。本轮没改（不在返工范围，且会动已结算路径），建议以后同样改用 `_calendar_end`。
+- 提前收市日（13:00 收盘）13:00–16:00 之间获取的响应仍按“未完成”处理：当次被标记，之后缓存命中时会重下一次（内容相同则因 `checked_at` 不再重复）。
+- 回放中若截止日之后有比例无法解析的拆股，`position_status` 的 `split_ratio_unparsed` 和 `get_price_history` 的计数会透露“之后有一次拆股”这一位信息。不报的话会给出口径错误的数字，取舍为报，但不给日期和比例。
+- `position_status` 每次 full 视图都要取两只股票的行情，实时窗口含最近两天、不走缓存，可能要几秒；行情失败不影响其余字段。
+- Yahoo 在拆股当天、盘前的调整行为，以及收盘后几分钟内日线是否已定稿，都未联网验证。
+- 旧记录（无 `entry_valid_sessions`）不套用 #3，见上。
+- 开发时曾把一个临时拼接片段写到 `/tmp`，用完已删除（不是产物）；其余验证脚本都在 `.local/runs/rework4-20261128/`。

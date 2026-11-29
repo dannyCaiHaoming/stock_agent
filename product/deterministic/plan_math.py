@@ -241,16 +241,18 @@ def _public(line: dict[str, Any], dates: Sequence[str]) -> dict[str, Any]:
 
 def _scan_entry(dates: Sequence[str], opens: Sequence[float | None], lows: Sequence[float | None],
                 closes: Sequence[float | None], i: int, valid: int, lo: float, hi: float, stop0: float,
-                cap_date: str, as_of: str) -> dict[str, Any]:
+                cap_date: str, covered: str | None) -> dict[str, Any]:
     """Walk the limit buy order over at most `valid` completed sessions from index `i` (the first session after the
     freeze). Per session: open in [lo, hi] → fill at the open (method "open"); open above hi and low <= hi → fill at hi
     (method "limit"; needs a low); open below lo, or above hi without touching hi → no fill, next session; a missing open
     skips the session (flag missing_open). After an unfilled session whose close is <= the initial stop the order is
-    cancelled (kind cancelled_stop_before_fill). Sessions after `cap_date` are not scanned.
+    cancelled (kind cancelled_stop_before_fill). Sessions after `cap_date` are not scanned. `covered` = the last date
+    the calendar is known to cover (`_calendar_end`).
 
     kind: filled | cancelled_stop_before_fill | not_fillable (every session of the full window has no open) | unfilled
-    (full window scanned, nothing filled) | expired_unfilled (the cap date ended the window early) | pending (the
-    window is not complete in the calendar yet). `last` = index of the last session scanned."""
+    (full window scanned, nothing filled) | expired_unfilled (the cap date ended the window early: a session after it is
+    in the calendar, or the calendar is known to cover the cap date) | pending (the window is not complete in the
+    calendar yet, e.g. a weekday without a bar before the cap date). `last` = index of the last session scanned."""
     n = len(dates)
     flags: set[str] = set()
     scanned = missing = 0
@@ -279,7 +281,7 @@ def _scan_entry(dates: Sequence[str], opens: Sequence[float | None], lows: Seque
     if not result:
         if scanned == valid:
             kind = "not_fillable" if missing == valid else "unfilled"
-        elif truncated or as_of >= cap_date:
+        elif truncated or (covered or "") >= cap_date:
             kind = "expired_unfilled"
         else:
             kind = "pending"
@@ -307,6 +309,28 @@ def _split_dates(splits: Any) -> list[str]:
     return sorted(out)
 
 
+def _calendar_end(dates: Sequence[str], as_of: str) -> str | None:
+    """The last date the calendar is known to cover: `as_of` when only weekend days lie between its last trading day and
+    `as_of` (no session can be missing there), else the last trading day itself (a weekday without a bar may be a
+    holiday or missing data: unknown). None for an empty calendar. Holidays are not modelled."""
+    if not dates:
+        return None
+    day = date.fromisoformat(dates[-1]) + timedelta(days=1)
+    limit = date.fromisoformat(as_of)
+    while day <= limit:
+        if day.weekday() < 5:
+            return dates[-1]
+        day += timedelta(days=1)
+    return max(dates[-1], as_of)
+
+
+def _first_exit_index(exec_reviews: Sequence[tuple[str, str, datetime]], dates: Sequence[str]) -> int | None:
+    """Calendar index of the first open at which an EXIT review (effective by as_of) takes effect, or None."""
+    found = [entry_index(at, dates) for action, _, at in exec_reviews if action == "EXIT"]
+    found = [j for j in found if j is not None]
+    return min(found) if found else None
+
+
 def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, as_of: str,
            cost_bps_per_side: float = COST_BPS_PER_SIDE, splits: Sequence[Sequence[Any]] | None = None,
            unparsed_splits: Sequence[str] | None = None) -> dict:
@@ -325,6 +349,15 @@ def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, a
     when the session traded down to it; `fill` then also carries price, method, valid_sessions, sessions_scanned). A plan
     WITHOUT the field (old records) is settled exactly as before: first session's open only, no limit fill, a missing
     open is not_fillable. Stops, reviews and the cap work from the fill session on.
+
+    Rework 4: (1) the split checks run before any price-dependent outcome (fill, pending, unfilled, expiry,
+    cancellation), so a scan over prices on an unknown or different per-share basis never yields a definite result; only
+    a plan with no session at all on or before the cap date is expired_unfilled without looking at prices. (2) An EXIT
+    review cancels the plan line's order at the first open after its effective time: the plan line is then
+    cancelled_before_fill whether or not a fillable price shows up later (hold and simple_exit keep the order as
+    written); an order that had already ended (unfilled, cancelled at the stop) keeps that outcome. (3) "The calendar
+    covers the cap date" is judged by `_calendar_end` (only weekend days may follow the last trading day), not by as_of
+    alone, so a missing weekday leaves the plan pending.
 
     Returns {"as_of", "fill", "cap_date", "cap_trading_day", "stop_versions", "lines": {plan, hold, simple_exit},
     "pairs": {plan_minus_hold, plan_minus_simple}}. Line status: closed | open | unfilled | expired_unfilled |
@@ -398,9 +431,11 @@ def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, a
     out: dict[str, Any] = {"as_of": as_of, "cap_date": cap_date, "cap_trading_day": None,
                            "stop_versions": stop_versions, "cost_bps_per_side": bps}
 
-    def no_fill(status: str, fill_info: dict[str, Any], flags: Sequence[str] = ()) -> dict[str, Any]:
+    def no_fill(status: str, fill_info: dict[str, Any], flags: Sequence[str] = (),
+                plan_status: str | None = None) -> dict[str, Any]:
         out["fill"] = fill_info
-        out["lines"] = {k: _public(_empty_line(status, flags), dates) for k in LINE_NAMES}
+        out["lines"] = {k: _public(_empty_line(plan_status if k == "plan" and plan_status else status, flags), dates)
+                        for k in LINE_NAMES}
         out["pairs"] = {"plan_minus_hold": None, "plan_minus_simple": None}
         return out
 
@@ -409,10 +444,10 @@ def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, a
         blank.update(price=None, method=None, valid_sessions=valid, sessions_scanned=0)
     i = entry_index(plan["frozen_at"], dates)
     if i is None:
-        # No session after the freeze in the calendar. Once the cap date has been reached, no open on or before it
-        # can ever exist (the calendar reaches the freeze day, so it is not simply missing): expired, not pending.
-        frozen_day_early = frozen.astimezone(NY).date().isoformat()
-        if as_of >= cap_date and dates and dates[-1] >= frozen_day_early:
+        # No session after the freeze in the calendar. Once the calendar is known to cover the cap date (its last trading
+        # day, or only weekend days between that day and as_of; see _calendar_end) no open on or before it can ever
+        # exist: expired, not pending. A calendar that stops earlier on a weekday may just be missing data: pending.
+        if as_of >= cap_date and (_calendar_end(dates, as_of) or "") >= cap_date:
             return no_fill("expired_unfilled", {**blank, "status": "expired_unfilled"})
         return no_fill("pending", {**blank, "status": "pending"})
     fill_open = opens[i]
@@ -427,11 +462,11 @@ def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, a
     fill_price = None
     scan: dict[str, Any] = {"last": i, "kind": "filled"}
     if not legacy:
-        scan = _scan_entry(dates, opens, lows, closes, i, valid, lo, hi, stop0, cap_date, as_of)
+        scan = _scan_entry(dates, opens, lows, closes, i, valid, lo, hi, stop0, cap_date, _calendar_end(dates, as_of))
         fill_info["sessions_scanned"] = scan["scanned"]
-        if scan["kind"] in ("pending", "expired_unfilled"):
-            return no_fill(scan["kind"], {**fill_info, "status": scan["kind"], "shares": None}, scan["flags"])
         entry_flags = scan["flags"]
+    # Splits are checked before any price-dependent outcome (fill, pending, expiry, unfilled, cancellation) is
+    # returned: with a split on an unknown or different per-share basis the scanned prices cannot be compared with the band.
     unparsed = _split_dates([[d] for d in unparsed_splits or ()])
     split_flags = (["split_in_window"] if any(frozen_day <= d <= dates[scan["last"]] for d in split_days) else []) + \
                   (["split_ratio_unparsed"] if any(d > frozen_day for d in unparsed) else [])
@@ -444,7 +479,14 @@ def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, a
             return no_fill("unfilled", {**fill_info, "status": "unfilled", "shares": None})
     else:
         if scan["kind"] != "filled":
-            return no_fill(scan["kind"], {**fill_info, "status": scan["kind"], "shares": None}, entry_flags)
+            # An EXIT review cancels the order of the plan line at the first open after its effective time, so the plan
+            # line is cancelled_before_fill whether or not a fillable price ever shows up later (hold / simple_exit keep
+            # the order as written). Only while the order is still alive then: an order that had already expired,
+            # been scanned out or been cancelled by a close at the stop keeps that outcome.
+            exit_idx = _first_exit_index(exec_reviews, dates)
+            cancelled_by_exit = exit_idx is not None and exit_idx <= scan["last"]
+            return no_fill(scan["kind"], {**fill_info, "status": scan["kind"], "shares": None}, entry_flags,
+                           "cancelled_before_fill" if cancelled_by_exit else None)
         i = scan["index"]
         fill_price = scan["price"]
         fill_info.update(index=i, date=dates[i], open=opens[i], price=fill_price, method=scan["method"])
@@ -520,4 +562,125 @@ def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, a
 
     out["pairs"] = {"plan_minus_hold": pair("plan", "hold"), "plan_minus_simple": pair("plan", "simple_exit")}
     out["lines"] = {k: _public(v, dates) for k, v in runs.items()}
+    return out
+
+
+# ---------------------------------------------------------------- price preparation (shared by score-plans and get_trade_plan)
+
+def split_factor(ratio: Any) -> float | None:
+    """Price multiplier that restores pre-split prices from Yahoo's adjusted ones: "2:1" -> 2, "1:10" -> 0.1;
+    None when the ratio cannot be read."""
+    try:
+        new, old = (float(x) for x in str(ratio).split(":"))
+    except (TypeError, ValueError):
+        return None
+    return new / old if new > 0 and old > 0 else None
+
+
+def restore_split_prices(rows: list[list], splits: list[list]) -> tuple[list[list], list[str]]:
+    """Rows as they traded: for each split (ex_date, ratio), prices and volume of earlier rows are put back on the
+    pre-split per-share basis. Returns (rows, split dates whose ratio could not be read, as "date（ratio）")."""
+    rows = [list(r) for r in rows]
+    unreadable = []
+    for day, ratio in splits:
+        factor = split_factor(ratio)
+        if factor is None:
+            unreadable.append(f"{day}（{ratio}）")
+            continue
+        for r in rows:
+            if r[0] < day:
+                for k in range(1, 6):
+                    if r[k] is not None:
+                        r[k] = round(float(r[k]) * factor, 6)
+                if r[6] is not None:
+                    r[6] = round(float(r[6]) / factor)
+    return rows, unreadable
+
+
+def as_traded(response: dict, end: str, last_complete: str | None = None) -> dict[str, Any]:
+    """A data_tools.get_price_history response (read with as_of = `end`, so splits after `end` are already undone) made
+    ready for `settle`: rows after `end` are dropped; the last row is dropped when the response flags it unfinished
+    (last_row_incomplete_session), and so are rows after `last_complete` (default `end`); `dropped` = the first date
+    discarded that way, or None. Splits up to `end` are restored (`restore_split_prices`).
+
+    Returns {"rows", "splits" ([[date, ratio]] up to end, for settle), "unparsed_splits" (dates for settle: splits up to
+    end whose ratio is unreadable, plus the day after `end` when the response reports unparsed_splits_after_cutoff),
+    "unreadable" (["date（ratio）"] up to end), "unparsed_after_cutoff" (int), "dropped"}."""
+    rows = [r for r in response["rows"] if r[0] <= end]
+    dropped = None
+    if response.get("last_row_incomplete_session") and rows:
+        dropped = rows.pop()[0]
+    limit = last_complete or end
+    late = [r for r in rows if r[0] > limit]
+    if late:
+        dropped = dropped or late[0][0]
+        rows = [r for r in rows if r[0] <= limit]
+    splits = [list(x) for x in response.get("splits") or [] if x[0] <= end]
+    rows, unreadable = restore_split_prices(rows, splits)
+    unparsed = [d for d, ratio in splits if split_factor(ratio) is None]
+    after = int(response.get("unparsed_splits_after_cutoff") or 0)
+    if after:
+        # the exact date is withheld by data_tools (it lies after the cutoff); any date after `end` marks every row
+        unparsed.append((date.fromisoformat(end) + timedelta(days=1)).isoformat())
+    return {"rows": rows, "splits": splits, "unparsed_splits": unparsed, "unreadable": unreadable,
+            "unparsed_after_cutoff": after, "dropped": dropped}
+
+
+# ---------------------------------------------------------------- paper position at a cutoff
+
+def position_snapshot(settled: dict, bars: Bars, r0: float) -> dict[str, Any]:
+    """The plan line's paper position at `settled["as_of"]`, from a `settle` result computed on the same `bars`.
+
+    fill: whether the PLAN line bought (an order cancelled by an EXIT review counts as not filled even when the
+    comparison lines filled), with date, price, method, shares, and the order's valid_sessions / sessions_scanned.
+    remaining_shares: shares still held (0 after the position closed; None when not settleable).
+    unrealized_pnl = (last close - fill price) x remaining shares, before costs; unrealized_r = unrealized_pnl / r0.
+    Both are numbers only while shares are held and a close exists; otherwise None with `reason` saying why (never 0).
+    last_close / last_close_date: the close the position is valued at (the line's valuation close while open, else the
+    last close in `bars` on or before as_of); None when the line is not settleable (prices on an unknown basis)."""
+    as_of = settled["as_of"]
+    line = settled["lines"]["plan"]
+    fill = settled.get("fill") or {}
+    status = line["status"]
+    k = sum(1 for d in bars.dates if d <= as_of)
+    dates = list(bars.dates[:k])
+    closes = [num(x) for x in bars.close[:k]]
+    known = [j for j in range(k) if closes[j] is not None]
+    buy = next((leg for leg in line["legs"] if leg["side"] == "buy"), None)
+    out: dict[str, Any] = {
+        "as_of": as_of, "last_session": dates[-1] if dates else None, "line_status": status,
+        "fill": {"filled": buy is not None, "date": buy["date"] if buy else None, "price": buy["price"] if buy else None,
+                 "method": (fill.get("method") or "open") if buy else None, "shares": buy["shares"] if buy else None},
+        "remaining_shares": None, "last_close": None, "last_close_date": None,
+        "unrealized_pnl": None, "unrealized_r": None, "flags": list(line["flags"]), "reason": None}
+    for key in ("valid_sessions", "sessions_scanned"):
+        if key in fill:
+            out["fill"][key] = fill[key]
+    if known and status != "not_settleable":
+        out["last_close"], out["last_close_date"] = closes[known[-1]], dates[known[-1]]
+    if status == "open":
+        value = line["legs"][-1]            # the valuation leg: the last close on or before as_of, shares still held
+        pnl = (value["price"] - buy["price"]) * value["shares"]
+        out.update(remaining_shares=value["shares"], last_close=value["price"], last_close_date=value["date"],
+                   unrealized_pnl=_r(pnl, 2), unrealized_r=_r(pnl / r0, 3))
+        return out
+    if status == "closed":
+        last = line["legs"][-1]
+        out.update(remaining_shares=0, reason=f"position closed: all shares sold on {last['date']} ({last['reason']}); "
+                                              "nothing is held, so unrealized R does not apply")
+        return out
+    if status == "not_settleable":
+        out["reason"] = ("not settleable (" + (", ".join(line["flags"]) or "no close to value") + "): prices are not on "
+                         "one per-share basis or cannot be valued, so the position cannot be computed")
+        return out
+    out["remaining_shares"] = 0
+    out["reason"] = {
+        "pending": "the limit order has not filled yet and is still live (see fill.sessions_scanned / valid_sessions)",
+        "unfilled": "the limit order expired without a fill: nothing is held",
+        "expired_unfilled": "the holding cap date came before any fill: nothing is held",
+        "not_fillable": "no session of the order window had an open price: nothing is held",
+        "cancelled_stop_before_fill": "a close at or below the initial price invalidation cancelled the order before "
+                                      "any fill: nothing is held",
+        "cancelled_before_fill": "an EXIT review cancelled the order before any fill: nothing is held",
+    }.get(status, f"no position ({status})")
     return out

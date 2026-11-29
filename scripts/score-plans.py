@@ -12,7 +12,8 @@ cap 到期（as_of >= cap_date）才按 cap 收盘离场；未到期的计划按
 只用已完成的交易日：as_of 是今天且美东未到 16:00（或取价返回 last_row_incomplete_session）时丢弃当天行，
 实际截止日写在报告里。记录按评分日（实际截止日）美东 23:59:59 截断：之后生效的计划、修订、复核、选择、机会
 都不进报告与漏斗。取价带 as_of（还原评分日之后的拆股），评分日及之前的拆股由脚本还原为当时每股口径，
-窗口内的拆股由 plan_math 判为不可结算。
+窗口内的拆股由 plan_math 判为不可结算；比例无法解析的拆股（评分日前后都算，评分日之后的由取价工具只报次数）
+使该股冻结日之后的计划不可结算（价格口径未知）。行情整理（plan_math.as_traded）与 get_trade_plan 的 position_status 共用。
 退出码：0 正常；1 有取价失败或结算失败；2 无法取得 SPY 日历（拒绝评分）。
 """
 
@@ -81,33 +82,9 @@ def cut_rows(rows: list[dict], as_of: str) -> tuple[list[dict], int, int]:
     return kept, later, undatable
 
 
-def split_factor(ratio) -> float | None:
-    """Price multiplier that restores pre-split prices from Yahoo's adjusted ones: "2:1" -> 2, "1:10" -> 0.1."""
-    try:
-        new, old = (float(x) for x in str(ratio).split(":"))
-    except (TypeError, ValueError):
-        return None
-    return new / old if new > 0 and old > 0 else None
-
-
-def restore_split_prices(rows: list[list], splits: list[list]) -> tuple[list[list], list[str]]:
-    """Rows as they traded: for each split (ex_date, ratio), prices and volume of earlier rows are put back on the
-    pre-split per-share basis. Returns (rows, split dates whose ratio could not be read)."""
-    rows = [list(r) for r in rows]
-    unreadable = []
-    for day, ratio in splits:
-        factor = split_factor(ratio)
-        if factor is None:
-            unreadable.append(f"{day}（{ratio}）")
-            continue
-        for r in rows:
-            if r[0] < day:
-                for k in range(1, 6):
-                    if r[k] is not None:
-                        r[k] = round(float(r[k]) * factor, 6)
-                if r[6] is not None:
-                    r[6] = round(float(r[6]) / factor)
-    return rows, unreadable
+# Split restoration lives in plan_math (shared with get_trade_plan's position_status); same functions as before.
+split_factor = plan_math.split_factor
+restore_split_prices = plan_math.restore_split_prices
 
 
 def read_ledger(path: Path) -> list[dict]:
@@ -126,7 +103,7 @@ class PriceBook:
 
     Rows are limited to completed sessions (date <= `last_complete`; the last row is also dropped when the tool says
     its session is incomplete) and put back on the as-traded per-share basis for splits up to `end`
-    (`as_of=end` makes the tool undo the splits after `end`)."""
+    (`as_of=end` makes the tool undo the splits after `end`); see plan_math.as_traded."""
 
     def __init__(self, start: str, end: str, last_complete: str | None = None):
         self.start, self.end = start, end
@@ -134,6 +111,8 @@ class PriceBook:
         self.rows, self.errors, self.splits = {}, {}, {}
         self.dropped: dict[str, str] = {}      # ticker -> date of the incomplete session that was discarded
         self.unreadable: dict[str, list[str]] = {}
+        self.unparsed: dict[str, list[str]] = {}   # ticker -> dates for plan_math.settle(unparsed_splits=...)
+        self.unparsed_after: dict[str, int] = {}   # ticker -> unreadable splits after `end` (dates withheld by the tool)
 
     def get(self, ticker: str):
         if ticker not in self.rows:
@@ -141,15 +120,12 @@ class PriceBook:
                 today = datetime.now(ds.NY).date().isoformat()
                 got = data_tools.get_price_history(ticker, start=self.start, end=self.end, as_of=min(self.end, today),
                                                    max_rows=6000)
-                rows = [r for r in got["rows"] if r[0] <= self.end]
-                if got.get("last_row_incomplete_session") and rows:
-                    self.dropped[ticker] = rows.pop()[0]
-                late = [r for r in rows if r[0] > self.last_complete]
-                if late:
-                    self.dropped.setdefault(ticker, late[0][0])
-                    rows = [r for r in rows if r[0] <= self.last_complete]
-                self.splits[ticker] = [list(x) for x in got.get("splits") or [] if x[0] <= self.end]
-                self.rows[ticker], self.unreadable[ticker] = restore_split_prices(rows, self.splits[ticker])
+                prep = plan_math.as_traded(got, self.end, self.last_complete)
+                if prep["dropped"]:
+                    self.dropped[ticker] = prep["dropped"]
+                self.splits[ticker], self.unparsed[ticker] = prep["splits"], prep["unparsed_splits"]
+                self.unparsed_after[ticker] = prep["unparsed_after_cutoff"]
+                self.rows[ticker], self.unreadable[ticker] = prep["rows"], prep["unreadable"]
             except Exception as exc:  # noqa: BLE001 - reported, never silently treated as "no data"
                 self.rows[ticker], self.errors[ticker] = None, f"{type(exc).__name__}: {exc}"
         return self.rows[ticker]
@@ -260,8 +236,7 @@ def score_plan(bundle: dict, book: PriceBook, calendar: list[str], as_of: str) -
         result = plan_math.settle(plan, bundle["revisions"], bundle["reviews"], bars, as_of,
                                   cost_bps_per_side=plan.get("cost_bps_per_side", plan_math.COST_BPS_PER_SIDE),
                                   splits=book.splits.get(plan["ticker"], []),
-                                  unparsed_splits=[d for d, ratio in book.splits.get(plan["ticker"], [])
-                                                   if split_factor(ratio) is None])
+                                  unparsed_splits=book.unparsed.get(plan["ticker"], []))
     except plan_math.PlanMathError as exc:
         return {"status": "settle_error", "result": None, "error": str(exc)}
     return {"status": result["lines"]["plan"]["status"], "result": result, "error": None}
@@ -380,6 +355,10 @@ def score(rows: list[dict], as_of: str, book: PriceBook | None = None, source: s
         if items:
             warnings.append(f"{t}：拆股比例无法解析（{'、'.join(items)}），此前价格未还原为当时口径；"
                             "冻结日早于该拆股日的计划记 not_settleable")
+    for t, count in sorted(getattr(book, "unparsed_after", {}).items()):
+        if count:
+            warnings.append(f"{t}：评分截止 {book.end} 之后有 {count} 次拆股比例无法解析（取价工具未还原，日期不公开），"
+                            "全部行情口径未知，该股的计划记 not_settleable")
 
     out = ["# 交易计划结算（plan/v1，三线）", "",
            f"- 记录：`{source}`（{total} 行，截断后 {len(rows)} 行：{len(candidates)} 个机会，{len(bundles)} 个计划）；评分日 as_of = {as_of}",

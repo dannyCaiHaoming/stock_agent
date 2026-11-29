@@ -64,10 +64,11 @@ NVDA = {"2026-03-03": (100, 100), "2026-03-04": (100, 101), "2026-03-05": (101, 
 CALENDAR = weekdays("2026-02-16", "2026-04-10")
 
 
-def fake_price_history(fail=(), splits=None, incomplete=(), calls=None):
+def fake_price_history(fail=(), splits=None, incomplete=(), calls=None, unparsed_after=()):
     """Emulates data_tools.get_price_history. NVDA bars are as traded; like Yahoo, every split shifts earlier rows to
     the post-split per-share basis, and with `as_of` the splits after that day are undone (and not returned).
-    `splits` = {ticker: [[ex_date, "2:1"], ...]}; `incomplete` = tickers whose last row is flagged as unfinished."""
+    `splits` = {ticker: [[ex_date, "2:1"], ...]}; `incomplete` = tickers whose last row is flagged as unfinished;
+    `unparsed_after` = tickers whose response reports a split after the cutoff with an unreadable ratio (rework 4)."""
     splits = splits or {}
 
     def get(ticker, start=None, end=None, max_rows=None, as_of=None, **_):
@@ -100,8 +101,11 @@ def fake_price_history(fail=(), splits=None, incomplete=(), calls=None):
                     o, c = o / factor, c / factor
             rows.append([day, o, o, c, c, c, 1000])
         last = rows[-1][0]
-        return {"ticker": ticker, "rows": rows, "last_row_incomplete_session": ticker in incomplete,
-                "splits": [[d, r] for d, r in splits.get(ticker, []) if d in {x for x, _ in applied} and d <= last]}
+        out = {"ticker": ticker, "rows": rows, "last_row_incomplete_session": ticker in incomplete,
+               "splits": [[d, r] for d, r in splits.get(ticker, []) if d in {x for x, _ in applied} and d <= last]}
+        if ticker in unparsed_after:
+            out["unparsed_splits_after_cutoff"] = 1
+        return out
     return get
 
 
@@ -152,7 +156,9 @@ class ServerToolsCase(Base):
         with self.assertRaises(ToolError) as caught:  # a replay plan is invisible to a live session
             server.get_trade_plan(first["plan_id"])
         self.assertIn("PLAN_REPLAY_MISMATCH", str(caught.exception))
-        with mock.patch.dict(os.environ, {"STOCK_AGENT_REPLAY_AS_OF": "2026-03-12"}):
+        # the full view computes position_status from prices (mocked; rework 4)
+        with mock.patch.dict(os.environ, {"STOCK_AGENT_REPLAY_AS_OF": "2026-03-12"}), \
+                mock.patch.object(data_tools, "get_price_history", fake_price_history()):
             old, new = server.get_trade_plan(first["plan_id"]), server.get_trade_plan(second["plan_id"])
         self.assertEqual((old["active"], old["active_reason"]), (False, "exit_review"))
         self.assertEqual((new["active"], new["reviews"]), (True, []))
@@ -338,6 +344,20 @@ class ScoreReworkCase(Base):
         self.assertNotIn("split_ratio_unparsed", text.split("## 警告")[0])
         self.assertIn("拆股比例无法解析", text)
 
+    def test_unreadable_split_after_the_scoring_day_is_not_settleable(self):
+        # rework 4 #1: the tool could not undo a later split (ratio unreadable, date withheld): every bar is suspect
+        self.plan_p()
+        text, code, _ = self.score("2026-03-20", unparsed_after=("NVDA",))
+        self.assertEqual(code, 0)
+        for label in ("照计划", "持有对照", "简单退出对照"):
+            self.assertIn(f"| {label} | not_settleable | — | — | — |", text)
+        self.assertIn("split_ratio_unparsed", text)
+        self.assertIn("NVDA：评分截止 2026-03-20 之后有 1 次拆股比例无法解析", text)
+        self.assertRegex(text[text.index("## 漏斗"):], r"\| not_settleable \| 0 \| 1 \|")
+        # the calendar ticker's own unreadable split does not touch NVDA's settlement
+        text, _, _ = self.score("2026-03-20", unparsed_after=("SPY",))
+        self.assertIn(self.HOLD_CLOSED_P, text)
+
     def test_split_after_the_scoring_day_does_not_matter(self):
         self.plan_p()
         text, _, calls = self.score("2026-03-10", splits={"NVDA": [["2026-03-20", "2:1"]]})
@@ -471,6 +491,115 @@ class ScoreEntryOrderCase(Base):
         self.assertIn("成交：状态 cancelled_stop_before_fill", text)
         self.assertIn("| 照计划 | cancelled_stop_before_fill | — | — | — |", text)
         self.assertRegex(text[text.index("## 漏斗"):], r"\| cancelled_stop_before_fill \| 0 \| 1 \|")
+
+
+class PositionStatusCase(Base):
+    """Rework 4 #5: get_trade_plan(view="full").position_status is computed by Python (prices mocked).
+
+    Plan (server_args): frozen 2026-03-02 23:59:59 NY, band [98, 102], stop 90, 100 shares, R0 = 1000, 5-session limit
+    order. NVDA: 03-03 open 100 -> filled at the open; closes 03-04 101, 03-05 102, 03-06 103; 03-09 open 104."""
+
+    def read(self, plan_id, day, view="full", **mock_kw):
+        calls = []
+        with mock.patch.dict(os.environ, {"STOCK_AGENT_REPLAY_AS_OF": day}), \
+                mock.patch.object(data_tools, "get_price_history", fake_price_history(calls=calls, **mock_kw)):
+            got = server.get_trade_plan(plan_id, view=view)
+        return got, calls
+
+    def test_open_position_with_hand_numbers(self):
+        pid = server.save_trade_plan(**server_args())["plan_id"]
+        got, calls = self.read(pid, "2026-03-06")
+        ps = got["position_status"]
+        # (103 - 100) x 100 = +300.00 before costs; 300 / 1000 = +0.300R
+        self.assertEqual((ps["status"], ps["as_of"], ps["line_status"]), ("ok", "2026-03-06", "open"))
+        self.assertEqual(ps["fill"], {"filled": True, "date": "2026-03-03", "price": 100.0, "method": "open", "shares": 100,
+                                      "valid_sessions": 5, "sessions_scanned": 1})
+        self.assertEqual((ps["remaining_shares"], ps["last_close"], ps["last_close_date"]), (100, 103.0, "2026-03-06"))
+        self.assertEqual((ps["unrealized_pnl"], ps["unrealized_r"], ps["reason"]), (300.0, 0.3, None))
+        self.assertEqual((ps["stop_in_effect"], ps["r0"], ps["shares_planned"], ps["flags"]), (90.0, 1000.0, 100, []))
+        self.assertEqual({(c["ticker"], c["as_of"], c["end"]) for c in calls},
+                         {("NVDA", "2026-03-06", "2026-03-06"), ("SPY", "2026-03-06", "2026-03-06")})
+
+    def test_reduce_halves_the_remaining_shares_and_a_revision_moves_the_stop(self):
+        pid = server.save_trade_plan(**server_args())["plan_id"]
+        server.save_plan_review(**review_args(pid, thesis_verdict="weakened", action="REDUCE", replay_as_of="2026-03-04",
+                                              evidence=[{"kind": "news", "source": "Reuters", "published_at": "2026-03-04",
+                                                         "claim": "大客户推迟订单。", "original_condition": "持有依据"}]))
+        server.revise_trade_plan(pid, "订单推迟，收紧失效位", ["Reuters 2026-03-04"], {"price_invalidation": 95.0},
+                                 replay_as_of="2026-03-05")
+        ps = self.read(pid, "2026-03-06")[0]["position_status"]
+        # REDUCE sold 50 at the 03-05 open; 50 left: (103 - 100) x 50 = +150.00 -> +0.150R (not 0.300R on 100 shares)
+        self.assertEqual((ps["remaining_shares"], ps["unrealized_pnl"], ps["unrealized_r"]), (50, 150.0, 0.15))
+        self.assertEqual((ps["fill"]["shares"], ps["stop_in_effect"]), (100, 95.0))
+
+    def test_closed_position_is_not_applicable(self):
+        pid = server.save_trade_plan(**server_args())["plan_id"]
+        server.save_plan_review(**review_args(pid, replay_as_of="2026-03-06"))        # EXIT -> sold at the 03-09 open
+        ps = self.read(pid, "2026-03-10")[0]["position_status"]
+        self.assertEqual((ps["status"], ps["line_status"], ps["remaining_shares"]), ("ok", "closed", 0))
+        self.assertEqual((ps["unrealized_pnl"], ps["unrealized_r"]), (None, None))
+        self.assertIn("closed", ps["reason"])
+        self.assertEqual(ps["last_close"], 89.0)                                       # still the 03-10 close
+
+    def test_order_not_filled_has_no_unrealized_r(self):
+        # frozen 03-12: 03-13 opens 110 (above the band, low 110), then 95 below it -> no fill in 5 sessions
+        pid = server.save_trade_plan(**server_args(replay_as_of="2026-03-12", review_dates=["2026-03-25"]))["plan_id"]
+        pending = self.read(pid, "2026-03-16")[0]["position_status"]
+        self.assertEqual((pending["line_status"], pending["fill"]["filled"], pending["fill"]["sessions_scanned"]),
+                         ("pending", False, 2))
+        self.assertEqual((pending["remaining_shares"], pending["unrealized_r"]), (0, None))
+        self.assertIn("not filled yet", pending["reason"])
+        unfilled = self.read(pid, "2026-03-20")[0]["position_status"]
+        self.assertEqual((unfilled["line_status"], unfilled["unrealized_pnl"], unfilled["unrealized_r"]),
+                         ("unfilled", None, None))
+        self.assertIn("expired without a fill", unfilled["reason"])
+
+    def test_price_failure_is_price_unavailable_never_zero(self):
+        pid = server.save_trade_plan(**server_args())["plan_id"]
+        for down in ("NVDA", "SPY"):
+            got = self.read(pid, "2026-03-06", fail=(down,))[0]
+            ps = got["position_status"]
+            self.assertEqual(ps["status"], "price_unavailable", down)
+            for key in ("fill", "remaining_shares", "last_close", "unrealized_pnl", "unrealized_r", "line_status"):
+                self.assertIsNone(ps[key], f"{down} {key}")
+            self.assertIn("YAHOO_DOWN", ps["reason"])
+            self.assertTrue(got["found"])                 # the rest of the view is still there
+            self.assertIn("## 论点", got["report_markdown"])
+
+    def test_thesis_view_has_no_position_and_fetches_no_prices(self):
+        pid = server.save_trade_plan(**server_args())["plan_id"]
+        got, calls = self.read(pid, "2026-03-06", view="thesis")
+        self.assertNotIn("position_status", got)
+        self.assertEqual(calls, [])
+
+    def test_unfinished_session_and_unreadable_later_split(self):
+        pid = server.save_trade_plan(**server_args())["plan_id"]
+        ps = self.read(pid, "2026-03-06", incomplete=("NVDA",))[0]["position_status"]
+        # the 03-06 row is dropped: computed at 03-05, close 102 -> (102 - 100) x 100 = +200.00
+        self.assertEqual((ps["as_of"], ps["last_close_date"], ps["unrealized_pnl"]), ("2026-03-05", "2026-03-05", 200.0))
+        self.assertIn("unfinished_session_dropped", ps["flags"])
+        ps = self.read(pid, "2026-03-06", unparsed_after=("NVDA",))[0]["position_status"]
+        self.assertEqual((ps["line_status"], ps["remaining_shares"], ps["unrealized_r"]), ("not_settleable", None, None))
+        self.assertIn("split_ratio_unparsed", ps["flags"])
+
+    def test_live_cutoff_is_the_last_completed_session(self):
+        from product.mcp import plan_ledger
+        self.assertEqual(plan_ledger._price_cutoff(True, date(2026, 3, 6)), "2026-03-06")
+        self.assertEqual(plan_ledger._price_cutoff(False, date(2026, 3, 5), datetime(2026, 3, 5, 15, 59, tzinfo=ds.NY)),
+                         "2026-03-04")
+        self.assertEqual(plan_ledger._price_cutoff(False, date(2026, 3, 5), datetime(2026, 3, 5, 16, 0, tzinfo=ds.NY)),
+                         "2026-03-05")
+        # a live REDUCE made at 11:00 on 03-05 acts at the 03-06 open: at 12:00 the position is still the 03-04 one
+        server.save_trade_plan(**server_args())
+        plan = self.rows("plan")[0]
+        bundle = {"plan": plan, "revisions": [], "choices": [],
+                  "reviews": [{"review_id": "r1", "action": "REDUCE", "reviewed_at_effective": "2026-03-05T16:00:00Z"}]}
+        with mock.patch.object(data_tools, "get_price_history", fake_price_history()):
+            ps = plan_ledger.position_status(bundle, False, date(2026, 3, 5), now=datetime(2026, 3, 5, 12, 0, tzinfo=ds.NY))
+        # 03-04 close 101: (101 - 100) x 100 = +100.00 -> +0.100R; the REDUCE is not applied yet and is flagged
+        self.assertEqual((ps["as_of"], ps["remaining_shares"], ps["unrealized_pnl"], ps["unrealized_r"]),
+                         ("2026-03-04", 100, 100.0, 0.1))
+        self.assertIn("records_after_price_cutoff", ps["flags"])
 
 
 class DevResearchCase(unittest.TestCase):

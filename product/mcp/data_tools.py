@@ -10,7 +10,7 @@ published after it is excluded. Sources: Yahoo public chart/quoteSummary
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time as dtime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import re
@@ -119,16 +119,37 @@ def _yahoo_get_once(url: str, params: dict, *, crumb: bool = False) -> bytes:
     return response.content
 
 
-def _later_split_factor(ticker: str, after_day: date, through_day: date | None = None) -> tuple[Decimal, list[list[Any]]]:
-    """Product of split ratios after `after_day` (Yahoo prices are adjusted for every later split).
+def _split_ratio(value: dict) -> Decimal | None:
+    """Ratio of one Yahoo split event (new shares per old share) from numerator/denominator, else from the
+    "N:M" splitRatio text; None when neither gives two positive numbers."""
+    try:
+        numerator, denominator = Decimal(str(value.get("numerator"))), Decimal(str(value.get("denominator")))
+        if numerator.is_finite() and denominator.is_finite() and numerator > 0 and denominator > 0:
+            return numerator / denominator
+    except (InvalidOperation, ValueError):
+        pass
+    try:
+        new, old = (Decimal(part.strip()) for part in str(value.get("splitRatio")).split(":"))
+        if new.is_finite() and old.is_finite() and new > 0 and old > 0:
+            return new / old
+    except (InvalidOperation, ValueError):
+        pass
+    return None
 
-    `through_day` is the New York date the price response was retrieved: a response only carries the
-    adjustment for splits on or before that day, so later splits are not undone (None = every split).
-    """
+
+def _later_split_info(ticker: str, after_day: date, through_day: date | None = None
+                      ) -> tuple[Decimal, list[list[Any]], list[list[Any]]]:
+    """(factor, splits, unparsed): splits after `after_day` and, when given, on or before `through_day`.
+
+    Yahoo prices are adjusted for every later split; `through_day` is the New York date the price response was
+    retrieved: a response only carries the adjustment for splits on or before that day, so later splits are not undone
+    (None = every split). Events are first filtered by date; only an applicable event whose ratio cannot be read is
+    reported in `unparsed` ([date, raw splitRatio]) instead of being skipped as if it were 1:1 -- the prices then stay
+    as they are and the caller knows they are on an unknown per-share basis."""
     period1 = int(datetime.combine(after_day + timedelta(days=1), dtime(0, 0), NEW_YORK).timestamp())
     period2 = int(datetime.now(UTC).timestamp())
     if period1 >= period2:
-        return Decimal(1), []
+        return Decimal(1), [], []
     key = {"provider": "yahoo-splits-after", "ticker": ticker, "after": after_day.isoformat(),
            "day": datetime.now(UTC).date().isoformat()}
     record = settings.cache().lookup(key)
@@ -141,15 +162,34 @@ def _later_split_factor(ticker: str, after_day: date, through_day: date | None =
     try:
         events = (json.loads(raw)["chart"]["result"][0].get("events") or {}).get("splits", {})
     except (KeyError, IndexError, TypeError, json.JSONDecodeError):
-        return Decimal(1), []
-    factor, later = Decimal(1), []
+        return Decimal(1), [], []
+    factor, later, unparsed = Decimal(1), [], []
     for value in events.values():
         day = datetime.fromtimestamp(int(value["date"]), NEW_YORK).date()
-        numerator, denominator = Decimal(str(value.get("numerator") or 0)), Decimal(str(value.get("denominator") or 0))
-        if day > after_day and (through_day is None or day <= through_day) and numerator > 0 and denominator > 0:
-            factor *= numerator / denominator
+        if not (day > after_day and (through_day is None or day <= through_day)):
+            continue
+        ratio = _split_ratio(value)
+        if ratio is None:
+            unparsed.append([day.isoformat(), value.get("splitRatio")])
+        else:
+            factor *= ratio
             later.append([day.isoformat(), value.get("splitRatio")])
-    return factor, sorted(later)
+    return factor, sorted(later), sorted(unparsed, key=lambda x: x[0])
+
+
+def _later_split_factor(ticker: str, after_day: date, through_day: date | None = None) -> tuple[Decimal, list[list[Any]]]:
+    """`_later_split_info` without the unparsed list (kept for callers that only need the factor)."""
+    factor, later, _ = _later_split_info(ticker, after_day, through_day)
+    return factor, later
+
+
+def _session_unfinished(rows: list[list[Any]], observed_at: str) -> bool:
+    """True when the last row is the New York date of `observed_at` and that moment is before the 16:00 close: the
+    response was taken during the session, so its last row (low, close, volume) can still change."""
+    if not rows:
+        return False
+    seen = parse_timestamp(observed_at).astimezone(NEW_YORK)
+    return rows[-1][0] == seen.date().isoformat() and seen.time() < dtime(16, 0)
 
 
 def get_price_history(ticker: str, start: str | None = None, end: str | None = None,
@@ -170,37 +210,69 @@ def get_price_history(ticker: str, start: str | None = None, end: str | None = N
     # A window that ended before yesterday cannot change (except later split/dividend re-adjustment, which is
     # undone below for as_of reads): reuse the cached response instead of downloading it again.
     record = settings.cache().lookup(key) if last_day < datetime.now(NEW_YORK).date() - timedelta(days=1) else None
+
+    def download() -> tuple[bytes, str]:
+        body = _yahoo_get(url, {"period1": period1, "period2": period2, "interval": interval,
+                                "events": "div,splits", "includeAdjustedClose": "true"})
+        return body, _now()
+
+    def parse(body: bytes) -> tuple[dict, list[list[Any]]]:
+        try:
+            chart = json.loads(body)["chart"]["result"][0]
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            raise DataToolError("YAHOO_CHART_INVALID") from exc
+        stamps = chart.get("timestamp") or []
+        quote = (chart.get("indicators", {}).get("quote") or [{}])[0]
+        adjclose = (chart.get("indicators", {}).get("adjclose") or [{}])[0].get("adjclose") or [None] * len(stamps)
+        found = []
+        for i, stamp in enumerate(stamps):
+            day = datetime.fromtimestamp(stamp, NEW_YORK).date()
+            if day > last_day or quote.get("close", [None])[i] is None:
+                continue
+            found.append([day.isoformat(), *(_num(quote.get(k, [None] * len(stamps))[i]) for k in ("open", "high", "low", "close")),
+                          _num(adjclose[i]), _num(quote.get("volume", [None] * len(stamps))[i], 0)])
+        return chart, found
+
     if record is not None:
         raw, retrieved_at = settings.cache().read(record), record["retrieved_at"]
+        # When these bytes were last seen: a later download with identical content keeps the record's first
+        # retrieval time and only notes checked_at (see SnapshotCache.store).
+        observed_at = record.get("checked_at") or retrieved_at
+        result, rows = parse(raw)
+        if interval == "1d" and _session_unfinished(rows, observed_at) and parse_timestamp(_now()) >= datetime.combine(
+                date.fromisoformat(rows[-1][0]), dtime(16, 0), NEW_YORK):
+            # The cached response was taken during the session of its last row (a midday read); that session has
+            # closed since, so its low / close / volume were not final: download the window again. The new body is
+            # parsed before it is stored, so a failed or empty download never replaces the cached one; in that case
+            # the cached body is used and its last row stays flagged (last_row_incomplete_session) below.
+            try:
+                body, at = download()
+                fresh = parse(body)
+                if not fresh[1]:
+                    raise DataToolError("NO_PRICE_ROWS")
+            except (DataToolError, OSError, ValueError):
+                # network errors (curl_cffi ConnectionError / Timeout are OSError) fall back to the cached body too
+                pass
+            else:
+                # like a fresh download: retrieved_at is this download (an unchanged body keeps its old cache record)
+                record = settings.cache().store(key, body, retrieved_at=at)
+                raw, retrieved_at, observed_at = body, at, at
+                result, rows = fresh
     else:
-        raw = _yahoo_get(url, {"period1": period1, "period2": period2, "interval": interval,
-                               "events": "div,splits", "includeAdjustedClose": "true"})
-        retrieved_at = _now()
+        raw, retrieved_at = download()
         record = settings.cache().store(key, raw, retrieved_at=retrieved_at)
-    try:
-        result = json.loads(raw)["chart"]["result"][0]
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-        raise DataToolError("YAHOO_CHART_INVALID") from exc
+        observed_at = retrieved_at
+        result, rows = parse(raw)
     meta = result.get("meta", {})
-    stamps = result.get("timestamp") or []
-    quote = (result.get("indicators", {}).get("quote") or [{}])[0]
-    adjclose = (result.get("indicators", {}).get("adjclose") or [{}])[0].get("adjclose") or [None] * len(stamps)
-    rows = []
-    for i, stamp in enumerate(stamps):
-        day = datetime.fromtimestamp(stamp, NEW_YORK).date()
-        if day > last_day or quote.get("close", [None])[i] is None:
-            continue
-        rows.append([day.isoformat(), *(_num(quote.get(k, [None] * len(stamps))[i]) for k in ("open", "high", "low", "close")),
-                     _num(adjclose[i]), _num(quote.get("volume", [None] * len(stamps))[i], 0)])
     if not rows:
         raise DataToolError("NO_PRICE_ROWS")
     # Point in time: undo splits that happened after the cutoff, so prices match per-share data
     # (EPS, share counts) published at that time and do not reveal the later split.
-    factor, later_splits = (Decimal(1), [])
+    factor, later_splits, unparsed_splits = (Decimal(1), [], [])
     if as_of is not None:
         # The response was retrieved at `retrieved_at` (a cached record keeps its first retrieval time), so only
         # splits up to that day are already baked into its prices; later ones never were and must not be undone.
-        factor, later_splits = _later_split_factor(
+        factor, later_splits, unparsed_splits = _later_split_info(
             ticker, last_day, parse_timestamp(retrieved_at).astimezone(NEW_YORK).date())
     if factor != 1:
         for row in rows:
@@ -208,14 +280,15 @@ def get_price_history(ticker: str, start: str | None = None, end: str | None = N
             row[6] = _num(Decimal(row[6]) / factor, 0) if row[6] is not None else None
     if len(rows) > max_rows:
         raise DataToolError(f"TOO_MANY_ROWS ({len(rows)}): narrow the range or use interval=1wk/1mo")
-    incomplete = (interval == "1d" and as_of is None and rows[-1][0] == datetime.now(NEW_YORK).date().isoformat()
-                  and datetime.now(NEW_YORK).time() < dtime(16, 0))
+    # The last row is unfinished when its response was taken before that session's 16:00 close, with or without
+    # as_of (a cached midday response that could not be downloaded again stays flagged instead of reading as final).
+    incomplete = interval == "1d" and _session_unfinished(rows, observed_at)
     events = result.get("events", {})
     dividends = sorted(([datetime.fromtimestamp(int(k), NEW_YORK).date().isoformat(), _num(v.get("amount"))]
                         for k, v in events.get("dividends", {}).items()), key=lambda x: x[0])
     splits = sorted(([datetime.fromtimestamp(int(k), NEW_YORK).date().isoformat(), v.get("splitRatio")]
                      for k, v in events.get("splits", {}).items()), key=lambda x: x[0])
-    return {
+    out = {
         "ticker": ticker, "currency": meta.get("currency"), "exchange": meta.get("fullExchangeName"),
         "instrument_type": meta.get("instrumentType"), "interval": interval,
         "columns": ["date", "open", "high", "low", "close", "adj_close", "volume"], "rows": rows,
@@ -229,6 +302,14 @@ def get_price_history(ticker: str, start: str | None = None, end: str | None = N
                                 + (" With as_of, prices are as they traded at that time: splits after the cutoff are"
                                    " undone." if as_of is not None else "")},
     }
+    if unparsed_splits:
+        # Only present when > 0 (only with as_of): the number of splits after the cutoff, already baked into the
+        # response, whose ratio could not be read. They were NOT undone, so every row is on an unknown per-share basis
+        # (readable later splits were undone as usual). Dates and ratios are withheld: they lie after the cutoff.
+        out["unparsed_splits_after_cutoff"] = len(unparsed_splits)
+        out["provenance"]["notes"] += (" WARNING: a split after the cutoff has an unreadable ratio and was not undone;"
+                                       " prices are on an unknown per-share basis.")
+    return out
 
 
 def _raw(value: Any) -> Any:

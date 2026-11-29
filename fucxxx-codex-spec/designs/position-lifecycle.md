@@ -101,6 +101,14 @@
 - R0 不随成交价改变；旧记录（无此字段）按原规则结算，结果逐字不变。
 - Skill：区间上下至少留出近 20 日平均隔夜跳空的两倍。
 
+### 返工 4（astra 复查 3，Opus 5.5 实现，2026-11-28）
+- 上文“三线结算”中“只看冻结后第一个开盘”的成交规则**只适用于缺 `entry_valid_sessions` 字段的旧记录**；新记录按“返工 3”。
+- 拆股：先按日期筛适用事件再解析比例；无法解析 → 不可结算（回放只报次数，不给日期）。结算在任何依赖价格的结论之前先查拆股。
+- 盘中缓存：响应在当日收盘前获取且末行为当日 → 重新获取；失败则标未完成。
+- 成交前 EXIT：照计划线在复核后的第一个开盘即 `cancelled_before_fill`；两条对照照原挂单。
+- 到期：区分“日历覆盖到哪天”与“最后交易日”；交易所假日不建模，工作日缺价按未知。
+- `get_trade_plan(view="full")` 新增 Python 计算的 `position_status`（成交、剩余股数、最后收盘、浮盈、浮盈 R、当前失效位）；行情失败为 `price_unavailable`，不填 0。复核的浮盈保护用它。
+
 ### MCP 工具（`product/mcp/server.py`，一名实现者负责注册）
 `size_trade_plan(entry_ref, price_invalidation, risk_budget=1000)`（只读）、`save_plan_candidate(ticker, outcome, reason, replay_as_of?)`（outcome 只能 wait / not_formed）、`save_trade_plan(...)`、`revise_trade_plan(plan_id, reason, sources, changes, replay_as_of?)`、`save_plan_review(...)`、`record_plan_choice(plan_id, ref_id, choice, note)`、`get_trade_plan(plan_id)`、`list_trade_plans(ticker?, active_only?)`。错误沿用 `DecisionLogError` 与 `explain_errors`。
 

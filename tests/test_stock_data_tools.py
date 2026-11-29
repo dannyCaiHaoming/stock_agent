@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from datetime import datetime
+from decimal import Decimal
 from unittest import mock
 from zoneinfo import ZoneInfo
 
@@ -177,6 +178,222 @@ class SplitRestoreTests(unittest.TestCase):
         self.assertEqual(str(factor), "2")
         self.assertEqual(later, [["2025-09-02", "2:1"]])
         self.assertEqual(early, 1)
+
+
+# ---------------------------------------------------------------- rework 4: split parsing and unfinished cached sessions
+
+NY = ZoneInfo("America/New_York")
+
+
+def _chart(rows) -> bytes:
+    """Yahoo chart body from [(day, open, high, low, close, volume), ...]."""
+    stamps = [int(datetime.fromisoformat(r[0] + "T09:30:00").replace(tzinfo=NY).timestamp()) for r in rows]
+    return json.dumps({"chart": {"result": [{
+        "meta": {"currency": "USD", "fullExchangeName": "NasdaqGS", "instrumentType": "EQUITY"},
+        "timestamp": stamps,
+        "indicators": {"quote": [{"open": [r[1] for r in rows], "high": [r[2] for r in rows], "low": [r[3] for r in rows],
+                                  "close": [r[4] for r in rows], "volume": [r[5] for r in rows]}],
+                       "adjclose": [{"adjclose": [r[4] for r in rows]}]},
+        "events": {}}]}}).encode()
+
+
+def _split_events(*events) -> bytes:
+    """Split-events body from {"day", "numerator"?, "denominator"?, "splitRatio"?} dicts (missing keys are left out)."""
+    out = {}
+    for e in events:
+        stamp = int(datetime.fromisoformat(e["day"] + "T09:30:00").replace(tzinfo=NY).timestamp())
+        out[str(stamp)] = {"date": stamp, **{k: v for k, v in e.items() if k != "day"}}
+    return json.dumps({"chart": {"result": [{"events": {"splits": out}}]}}).encode()
+
+
+NO_SPLITS = _split_events()
+# Astra's example (recheck 3 #2): at 12:00 New York the 01-03 bar has low 103 / close 104; the final bar has low 100.
+MIDDAY = _chart([("2025-01-02", 100, 101, 99, 100, 1000), ("2025-01-03", 105, 106, 103, 104, 500)])
+FINAL = _chart([("2025-01-02", 100, 101, 99, 100, 1000), ("2025-01-03", 105, 106, 100, 101, 2000)])
+NOON = "2025-01-03T17:00:00Z"          # 12:00 New York, during the 01-03 session
+EVENING = "2025-01-03T22:00:00Z"       # 17:00 New York, after the close
+LATER = "2026-11-28T00:00:00Z"
+
+
+try:
+    from curl_cffi.requests.exceptions import ConnectionError as _CurlConnectionError
+    _NETWORK_ERROR = _CurlConnectionError("offline")
+except Exception:  # pragma: no cover - curl_cffi is a project dependency
+    _NETWORK_ERROR = OSError("offline")
+
+
+class _Feed:
+    """Programmable _yahoo_get: `chart` (bytes or an exception) for price requests, `splits` for split lookups;
+    counts the price downloads."""
+
+    def __init__(self, chart, splits=NO_SPLITS):
+        self.chart, self.splits, self.downloads = chart, splits, 0
+
+    def __call__(self, url, params, crumb=False):
+        if params.get("events") == "splits":
+            return self.splits
+        self.downloads += 1
+        if isinstance(self.chart, Exception):
+            raise self.chart
+        return self.chart
+
+
+class _CacheDir:
+    """Temp STOCK_AGENT_CACHE_DIR / STOCK_AGENT_DATA_DIR for one test, with settings.cache reset around it."""
+
+    def __enter__(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = mock.patch.dict(os.environ, {"STOCK_AGENT_CACHE_DIR": self.tmp.name, "STOCK_AGENT_DATA_DIR": self.tmp.name})
+        self.env.start()
+        data_tools.settings.cache.cache_clear()
+        return self
+
+    def __exit__(self, *exc):
+        data_tools.settings.cache.cache_clear()
+        self.env.stop()
+        self.tmp.cleanup()
+
+
+def _read(module, feed, now, **kw):
+    with mock.patch.object(module, "_yahoo_get", side_effect=feed), mock.patch.object(module, "_now", return_value=now):
+        return module.get_price_history("AAA", start="2024-12-01", **kw)
+
+
+def _golden_scenarios(module) -> dict:
+    """Common cases (readable split ratios, responses taken after the close) as the module returns them; the test
+    compares the current code with the output of the code before rework 4 (GOLDEN_COMMON)."""
+    out = {}
+    with _CacheDir():
+        split = _split_events({"day": "2025-05-01", "numerator": 2, "denominator": 1, "splitRatio": "2:1"})
+        out["as_of_fresh_split_undone"] = _read(module, _Feed(_open_100_chart(), split), "2025-06-01T22:00:00Z",
+                                                as_of="2025-01-03")
+        out["as_of_cached_split_undone"] = _read(module, _Feed(AssertionError("cached"), split), LATER, as_of="2025-01-03")
+    with _CacheDir():
+        late = _split_events({"day": "2025-09-02", "numerator": 2, "denominator": 1, "splitRatio": "2:1"})
+        out["as_of_split_after_retrieval"] = _read(module, _Feed(_open_100_chart(), late), "2025-06-01T22:00:00Z",
+                                                   as_of="2025-01-03")
+    with _CacheDir():
+        out["no_as_of_end"] = _read(module, _Feed(_open_100_chart()), "2025-06-01T22:00:00Z", end="2025-01-06")
+    with _CacheDir():
+        out["as_of_same_day_after_close"] = _read(module, _Feed(FINAL), EVENING, as_of="2025-01-03")
+        out["same_day_after_close_cached"] = _read(module, _Feed(AssertionError("cached")), LATER, as_of="2025-01-03")
+    with _CacheDir():
+        out["no_as_of_same_day_after_close"] = _read(module, _Feed(FINAL), EVENING, end="2025-01-03")
+    return json.loads(json.dumps(out))
+
+
+# Output of the code BEFORE rework 4 (git show 89d006b:product/mcp/data_tools.py) on _golden_scenarios, generated
+# with .local/runs/rework4-20261128/gen_golden.py; the current code must return exactly the same.
+GOLDEN_COMMON = json.loads(r'''{"as_of_cached_split_undone": {"columns": ["date", "open", "high", "low", "close", "adj_close", "volume"], "currency": "USD", "dividends": [["2025-01-02", "0.5"]], "exchange": "NasdaqGS", "instrument_type": "EQUITY", "interval": "1d", "last_row_incomplete_session": false, "provenance": {"as_of": "2025-01-02", "notes": "Unofficial free Yahoo endpoint. close is split-adjusted, adj_close also dividend-adjusted. With as_of, prices are as they traded at that time: splits after the cutoff are undone.", "raw_content_hash": "a1970534909ed2249d85e26194745e557e3c9e700811e45c6a281ac0a0628e70", "retrieved_at": "2025-06-01T22:00:00Z", "source_id": "yahoo-chart:AAA", "source_locator": "https://query1.finance.yahoo.com/v8/finance/chart/AAA"}, "rows": [["2025-01-02", "200", "2", "2", "20", "19", "50"]], "splits": [], "ticker": "AAA"}, "as_of_fresh_split_undone": {"columns": ["date", "open", "high", "low", "close", "adj_close", "volume"], "currency": "USD", "dividends": [["2025-01-02", "0.5"]], "exchange": "NasdaqGS", "instrument_type": "EQUITY", "interval": "1d", "last_row_incomplete_session": false, "provenance": {"as_of": "2025-01-02", "notes": "Unofficial free Yahoo endpoint. close is split-adjusted, adj_close also dividend-adjusted. With as_of, prices are as they traded at that time: splits after the cutoff are undone.", "raw_content_hash": "a1970534909ed2249d85e26194745e557e3c9e700811e45c6a281ac0a0628e70", "retrieved_at": "2025-06-01T22:00:00Z", "source_id": "yahoo-chart:AAA", "source_locator": "https://query1.finance.yahoo.com/v8/finance/chart/AAA"}, "rows": [["2025-01-02", "200", "2", "2", "20", "19", "50"]], "splits": [], "ticker": "AAA"}, "as_of_same_day_after_close": {"columns": ["date", "open", "high", "low", "close", "adj_close", "volume"], "currency": "USD", "dividends": [], "exchange": "NasdaqGS", "instrument_type": "EQUITY", "interval": "1d", "last_row_incomplete_session": false, "provenance": {"as_of": "2025-01-03", "notes": "Unofficial free Yahoo endpoint. close is split-adjusted, adj_close also dividend-adjusted. With as_of, prices are as they traded at that time: splits after the cutoff are undone.", "raw_content_hash": "e36d548c1922d1e68bffd7e60ecd699cc9b5c928bf8029edf98f36926e6de0ee", "retrieved_at": "2025-01-03T22:00:00Z", "source_id": "yahoo-chart:AAA", "source_locator": "https://query1.finance.yahoo.com/v8/finance/chart/AAA"}, "rows": [["2025-01-02", "100", "101", "99", "100", "100", "1000"], ["2025-01-03", "105", "106", "100", "101", "101", "2000"]], "splits": [], "ticker": "AAA"}, "as_of_split_after_retrieval": {"columns": ["date", "open", "high", "low", "close", "adj_close", "volume"], "currency": "USD", "dividends": [["2025-01-02", "0.5"]], "exchange": "NasdaqGS", "instrument_type": "EQUITY", "interval": "1d", "last_row_incomplete_session": false, "provenance": {"as_of": "2025-01-02", "notes": "Unofficial free Yahoo endpoint. close is split-adjusted, adj_close also dividend-adjusted. With as_of, prices are as they traded at that time: splits after the cutoff are undone.", "raw_content_hash": "a1970534909ed2249d85e26194745e557e3c9e700811e45c6a281ac0a0628e70", "retrieved_at": "2025-06-01T22:00:00Z", "source_id": "yahoo-chart:AAA", "source_locator": "https://query1.finance.yahoo.com/v8/finance/chart/AAA"}, "rows": [["2025-01-02", "100", "1", "1", "10", "9.5", "100"]], "splits": [], "ticker": "AAA"}, "no_as_of_end": {"columns": ["date", "open", "high", "low", "close", "adj_close", "volume"], "currency": "USD", "dividends": [["2025-01-02", "0.5"]], "exchange": "NasdaqGS", "instrument_type": "EQUITY", "interval": "1d", "last_row_incomplete_session": false, "provenance": {"as_of": "2025-01-06", "notes": "Unofficial free Yahoo endpoint. close is split-adjusted, adj_close also dividend-adjusted.", "raw_content_hash": "a1970534909ed2249d85e26194745e557e3c9e700811e45c6a281ac0a0628e70", "retrieved_at": "2025-06-01T22:00:00Z", "source_id": "yahoo-chart:AAA", "source_locator": "https://query1.finance.yahoo.com/v8/finance/chart/AAA"}, "rows": [["2025-01-02", "100", "1", "1", "10", "9.5", "100"], ["2025-01-06", "3", "3", "3", "12", "11.4", "300"]], "splits": [], "ticker": "AAA"}, "no_as_of_same_day_after_close": {"columns": ["date", "open", "high", "low", "close", "adj_close", "volume"], "currency": "USD", "dividends": [], "exchange": "NasdaqGS", "instrument_type": "EQUITY", "interval": "1d", "last_row_incomplete_session": false, "provenance": {"as_of": "2025-01-03", "notes": "Unofficial free Yahoo endpoint. close is split-adjusted, adj_close also dividend-adjusted.", "raw_content_hash": "e36d548c1922d1e68bffd7e60ecd699cc9b5c928bf8029edf98f36926e6de0ee", "retrieved_at": "2025-01-03T22:00:00Z", "source_id": "yahoo-chart:AAA", "source_locator": "https://query1.finance.yahoo.com/v8/finance/chart/AAA"}, "rows": [["2025-01-02", "100", "101", "99", "100", "100", "1000"], ["2025-01-03", "105", "106", "100", "101", "101", "2000"]], "splits": [], "ticker": "AAA"}, "same_day_after_close_cached": {"columns": ["date", "open", "high", "low", "close", "adj_close", "volume"], "currency": "USD", "dividends": [], "exchange": "NasdaqGS", "instrument_type": "EQUITY", "interval": "1d", "last_row_incomplete_session": false, "provenance": {"as_of": "2025-01-03", "notes": "Unofficial free Yahoo endpoint. close is split-adjusted, adj_close also dividend-adjusted. With as_of, prices are as they traded at that time: splits after the cutoff are undone.", "raw_content_hash": "e36d548c1922d1e68bffd7e60ecd699cc9b5c928bf8029edf98f36926e6de0ee", "retrieved_at": "2025-01-03T22:00:00Z", "source_id": "yahoo-chart:AAA", "source_locator": "https://query1.finance.yahoo.com/v8/finance/chart/AAA"}, "rows": [["2025-01-02", "100", "101", "99", "100", "100", "1000"], ["2025-01-03", "105", "106", "100", "101", "101", "2000"]], "splits": [], "ticker": "AAA"}}''')
+
+
+class ReworkFourPriceTests(unittest.TestCase):
+    """astra recheck 3 #1 (split ratio parsing) and #2 (a cached midday response read later)."""
+
+    def test_common_case_output_is_identical_to_the_code_before_rework_4(self):
+        self.assertEqual(_golden_scenarios(data_tools), GOLDEN_COMMON)
+
+    def test_midday_cache_is_downloaded_again_once_the_session_closed(self):
+        with _CacheDir():
+            first = _read(data_tools, _Feed(MIDDAY), NOON, as_of="2025-01-03")
+            self.assertEqual((first["rows"][-1][3], first["last_row_incomplete_session"]), ("103", True))
+            feed = _Feed(FINAL)
+            later = _read(data_tools, feed, LATER, as_of="2025-01-03")
+            self.assertEqual(feed.downloads, 1)
+            self.assertEqual((later["rows"][-1][3], later["rows"][-1][4], later["rows"][-1][6]), ("100", "101", "2000"))
+            self.assertFalse(later["last_row_incomplete_session"])
+            self.assertEqual(later["provenance"]["retrieved_at"], LATER)
+            # the final body is now the newest cache record: no further download
+            again = _read(data_tools, _Feed(AssertionError("must come from the cache")), LATER, as_of="2025-01-03")
+            self.assertEqual(again, later)
+            # same without as_of (a past `end` also reads the cache)
+            self.assertEqual(_read(data_tools, _Feed(AssertionError("cache")), LATER, end="2025-01-03")["rows"][-1][3], "100")
+
+    def test_the_final_bar_changes_a_limit_fill(self):
+        # band [99, 101]: the 01-03 open 105 is above the top; the final low 100 reaches it, the midday low 103 does not
+        from product.deterministic import plan_math as pm
+        plan = {"frozen_at": "2025-01-02T22:00:00Z", "entry_band": [99, 101], "price_invalidation": 95, "shares_planned": 10,
+                "r0": 50, "horizon_cap_days": 30, "entry_valid_sessions": 1}
+
+        def fill(rows):
+            bars = pm.Bars([r[0] for r in rows], [r[1] for r in rows], [r[4] for r in rows], [r[5] for r in rows],
+                           [r[3] for r in rows])
+            return pm.settle(plan, [], [], bars, "2025-01-03")["fill"]
+
+        with _CacheDir():
+            midday = _read(data_tools, _Feed(MIDDAY), NOON, as_of="2025-01-03")
+            final = _read(data_tools, _Feed(FINAL), LATER, as_of="2025-01-03")
+        self.assertEqual(fill(midday["rows"])["status"], "unfilled")
+        self.assertEqual((fill(final["rows"])["status"], fill(final["rows"])["price"]), ("filled", 101))
+
+    def test_midday_cache_stays_flagged_when_it_cannot_be_downloaded_again(self):
+        with _CacheDir():
+            _read(data_tools, _Feed(MIDDAY), NOON, as_of="2025-01-03")
+            for broken in (data_tools.DataToolError("YAHOO_HTTP_500"), b"{}", _chart([("2025-01-06", 1, 1, 1, 1, 1)]),
+                           OSError("offline"), _NETWORK_ERROR):
+                with self.subTest(broken=str(broken)[:30]):
+                    got = _read(data_tools, _Feed(broken), LATER, as_of="2025-01-03")
+                    self.assertEqual((got["rows"][-1][3], got["last_row_incomplete_session"]), ("103", True))
+                    self.assertEqual(got["provenance"]["retrieved_at"], NOON)
+            # nothing broken was stored over the cached body: a working download still replaces it
+            self.assertEqual(_read(data_tools, _Feed(FINAL), LATER, as_of="2025-01-03")["rows"][-1][3], "100")
+
+    def test_after_close_cache_is_not_downloaded_again(self):
+        with _CacheDir():
+            first = _read(data_tools, _Feed(FINAL), EVENING, as_of="2025-01-03")
+            self.assertFalse(first["last_row_incomplete_session"])
+            self.assertEqual(_read(data_tools, _Feed(AssertionError("cache")), LATER, as_of="2025-01-03"), first)
+
+    def test_an_unchanged_body_downloaded_again_is_not_downloaded_on_every_read(self):
+        with _CacheDir():
+            _read(data_tools, _Feed(MIDDAY), NOON, as_of="2025-01-03")
+            feed = _Feed(MIDDAY)                     # Yahoo returns the same bytes after the close
+            second = _read(data_tools, feed, LATER, as_of="2025-01-03")
+            self.assertEqual((feed.downloads, second["last_row_incomplete_session"]), (1, False))
+            third = _read(data_tools, _Feed(AssertionError("checked_at counts as seen")), LATER, as_of="2025-01-03")
+            self.assertFalse(third["last_row_incomplete_session"])
+
+    def test_a_download_during_the_session_is_flagged_with_or_without_as_of(self):
+        for kw in ({"as_of": "2025-01-03"}, {"end": "2025-01-03"}):
+            with self.subTest(**kw), _CacheDir():
+                self.assertTrue(_read(data_tools, _Feed(MIDDAY), NOON, **kw)["last_row_incomplete_session"])
+            with _CacheDir():
+                self.assertFalse(_read(data_tools, _Feed(FINAL), "2025-01-03T21:00:00Z", **kw)["last_row_incomplete_session"])
+
+    def test_unreadable_split_after_the_cutoff_is_reported_without_its_date(self):
+        unreadable = {"day": "2025-03-03", "splitRatio": "N/A"}
+        with _CacheDir():
+            got = _read(data_tools, _Feed(_open_100_chart(), _split_events(unreadable)), "2025-06-01T22:00:00Z",
+                        as_of="2025-01-03")
+        self.assertEqual(got["rows"][0][1], "100")                        # not undone, not treated as 1:1 silently
+        self.assertEqual(got["unparsed_splits_after_cutoff"], 1)
+        self.assertIn("WARNING", got["provenance"]["notes"])
+        self.assertNotIn("2025-03-03", json.dumps(got))                    # the date lies after the cutoff
+        self.assertNotIn("N/A", json.dumps(got))
+        # with a readable split too: that one is undone as usual
+        with _CacheDir():
+            both = _read(data_tools, _Feed(_open_100_chart(), _split_events(
+                unreadable, {"day": "2025-02-03", "numerator": 2, "denominator": 1, "splitRatio": "2:1"})),
+                "2025-06-01T22:00:00Z", as_of="2025-01-03")
+        self.assertEqual((both["rows"][0][1], both["unparsed_splits_after_cutoff"]), ("200", 1))
+        # an unreadable split after the retrieval day is not in the response at all: filtered by date first
+        with _CacheDir():
+            after = _read(data_tools, _Feed(_open_100_chart(), _split_events({"day": "2025-09-02", "splitRatio": "N/A"})),
+                          "2025-06-01T22:00:00Z", as_of="2025-01-03")
+        self.assertNotIn("unparsed_splits_after_cutoff", after)
+
+    def test_ratio_text_is_used_when_numerator_and_denominator_are_missing(self):
+        with _CacheDir():
+            got = _read(data_tools, _Feed(_open_100_chart(), _split_events({"day": "2025-03-03", "splitRatio": "2:1"})),
+                        "2025-06-01T22:00:00Z", as_of="2025-01-03")
+        self.assertEqual((got["rows"][0][1], got["rows"][0][6]), ("200", "50"))
+        self.assertNotIn("unparsed_splits_after_cutoff", got)
+        ratio = data_tools._split_ratio
+        self.assertEqual(ratio({"numerator": 4, "denominator": 1, "splitRatio": "4:1"}), 4)
+        self.assertEqual(ratio({"numerator": 0, "denominator": 1, "splitRatio": "1:10"}), Decimal("0.1"))
+        for bad in ({"splitRatio": "N/A"}, {}, {"numerator": "nan", "denominator": 1}, {"splitRatio": "2:0"},
+                    {"numerator": None, "denominator": None, "splitRatio": None}, {"splitRatio": "1:2:3"}):
+            self.assertIsNone(ratio(bad), bad)
 
 
 class SearchTests(unittest.TestCase):

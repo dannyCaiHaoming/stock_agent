@@ -762,6 +762,282 @@ class EntryOrderTests(unittest.TestCase):
             run(plan=mk_plan(entry_valid_sessions=ok))
 
 
+# ---------------------------------------------------------------- rework 4 (astra recheck 3)
+
+def bars_for(opens, closes, low=None, n=None):
+    n = len(opens) if n is None else n
+    return mk_bars(opens[:n], closes[:n], None, None if low is None else low[:n])
+
+
+class ReworkFourTests(unittest.TestCase):
+    """astra recheck 3: splits before every price-dependent outcome (#1), EXIT before any fill (#3), calendar coverage
+    of a non-trading cap date (#4)."""
+
+    def statuses(self, r):
+        return {k: v["status"] for k, v in r["lines"].items()}
+
+    def entry(self, opens, low=None, sessions=5, closes=None, **kw):
+        closes = CLOSE if closes is None else closes
+        return run(opens=opens, closes=closes, low=low, plan=with_sessions(sessions, **kw.pop("plan_kw", {})), **kw)
+
+    # #1 -------------------------------------------------------------------------------------------------------
+    def test_unparsed_split_is_checked_before_an_expiry(self):
+        # astra's counterexample: 5-session order, band [99, 101]; 3/3 opens 105 and trades down to 103 only; horizon 1
+        # (cap 3/3) truncates the window to that one session; 3/4 has a split whose ratio is unreadable.
+        o = [99, 105, 105, 105, 105, 105, 105, 105]
+        low = [98, 103, 103, 103, 103, 103, 103, 103]
+        kw = dict(low=low, plan_kw={"horizon_cap_days": 1})
+        base = self.entry(o, **kw)
+        self.assertEqual((base["fill"]["status"], base["fill"]["sessions_scanned"]), ("expired_unfilled", 1))
+        r = self.entry(o, unparsed_splits=["2026-03-04"], **kw)
+        self.assertEqual(r["fill"]["status"], "not_settleable")
+        for ln in r["lines"].values():
+            self.assertEqual((ln["status"], ln["flags"], ln["net"]), ("not_settleable", ["split_ratio_unparsed"], None))
+        # a READABLE split after the truncated window does not matter (the caller restored the 3/3 prices) ...
+        self.assertEqual(self.entry(o, splits=[["2026-03-04", "2:1"]], **kw)["fill"]["status"], "expired_unfilled")
+        # ... one inside it does
+        inside = self.entry(o, splits=[["2026-03-03", "2:1"]], **kw)
+        self.assertEqual(set(self.statuses(inside).values()), {"not_settleable"})
+        self.assertIn("split_in_window", inside["lines"]["plan"]["flags"])
+
+    def test_split_checks_come_before_pending_unfilled_and_stop_cancellation(self):
+        o = [99, 98, 98, 98, 98, 98, 98, 98]
+        later = ["2026-03-20"]                   # e.g. the day after the scoring window: every bar is affected
+        cases = {
+            "pending": dict(opens=o, low=[97] * 8, sessions=5, as_of="2026-03-05"),
+            "unfilled": dict(opens=o, low=[97] * 8, sessions=3),
+            "cancelled_stop_before_fill": dict(opens=[99, 98, 100, 100, 100, 100, 100, 100], low=[97] * 8,
+                                               closes=[99.5, 94, 99, 99, 99, 99, 99, 99]),
+        }
+        for status, kw in cases.items():
+            with self.subTest(status=status):
+                self.assertEqual(self.entry(**kw)["fill"]["status"], status)
+                r = self.entry(unparsed_splits=later, **kw)
+                self.assertEqual(r["fill"]["status"], "not_settleable")
+                self.assertEqual(set(self.statuses(r).values()), {"not_settleable"})
+
+    def test_no_session_on_or_before_the_cap_is_expired_whatever_the_splits(self):
+        # frozen Friday 3/6 after the close, horizon 1 -> cap Saturday 3/7; the first open is Monday 3/9: no price is
+        # ever compared with the band, so splits do not matter
+        plan = with_sessions(5, horizon_cap_days=1, frozen_at="2026-03-06T17:00:00-05:00")
+        r = run(plan=plan, unparsed_splits=["2026-03-09"], splits=[["2026-03-09", "2:1"]])
+        self.assertEqual(self.statuses(r), dict.fromkeys(pm.LINE_NAMES, "expired_unfilled"))
+        self.assertEqual(r["lines"]["plan"]["flags"], [])
+        friday = Bars(DAYS[:5], [100.0] * 5, [100.0] * 5, [100.0] * 5)
+        r = settle(plan, [], [], friday, "2026-03-08", unparsed_splits=["2026-03-09"])
+        self.assertEqual(r["fill"]["status"], "expired_unfilled")
+
+    # #3 -------------------------------------------------------------------------------------------------------
+    def test_exit_before_any_fill_cancels_the_plan_line_whatever_comes_later(self):
+        # astra's counterexample: frozen 3/2 after the close, 3 sessions, opens 105 and lows 104 (the top is 101);
+        # EXIT effective 3/3 17:00 takes effect at the 3/4 open
+        o = [99, 105, 105, 105, 105, 105, 105, 105]
+        low = [98, 104, 104, 104, 104, 104, 104, 104]
+        exit_ = [review("x", "2026-03-03T17:00:00-05:00", "EXIT")]
+        on_0304 = self.entry(o, low=low, sessions=3, as_of="2026-03-04", reviews=exit_)
+        on_0305 = self.entry(o, low=low, sessions=3, as_of="2026-03-05", reviews=exit_)
+        touched = list(low)
+        touched[3] = 101                          # 3/5, the last session of the order, trades down to the top
+        filled_late = self.entry(o, low=touched, sessions=3, as_of="2026-03-05", reviews=exit_)
+        self.assertEqual(self.statuses(on_0304), {"plan": "cancelled_before_fill", "hold": "pending",
+                                                  "simple_exit": "pending"})
+        self.assertEqual(self.statuses(on_0305), {"plan": "cancelled_before_fill", "hold": "unfilled",
+                                                  "simple_exit": "unfilled"})
+        self.assertEqual(self.statuses(filled_late), {"plan": "cancelled_before_fill", "hold": "open",
+                                                      "simple_exit": "open"})
+        self.assertEqual((filled_late["fill"]["price"], filled_late["fill"]["method"]), (101, "limit"))
+        for r in (on_0304, on_0305, filled_late):
+            plan_line = r["lines"]["plan"]
+            self.assertEqual((plan_line["legs"], plan_line["net"], plan_line["costs"]), ([], None, None))
+
+    def test_exit_after_the_order_ended_or_not_yet_executed_changes_nothing(self):
+        o = [99, 105, 105, 105, 105, 105, 105, 105]
+        low = [98, 104, 104, 104, 104, 104, 104, 104]
+        exit_ = [review("x", "2026-03-03T17:00:00-05:00", "EXIT")]
+        # a one-session order already ended unfilled at the 3/3 close, before the EXIT's 3/4 open
+        self.assertEqual(set(self.statuses(self.entry(o, low=low, sessions=1, reviews=exit_)).values()), {"unfilled"})
+        # cancelled at the 3/3 close by the stop before the EXIT's 3/4 open
+        stop = self.entry(o, low=low, closes=[99.5, 94, 99, 99, 99, 99, 99, 99], reviews=exit_)
+        self.assertEqual(set(self.statuses(stop).values()), {"cancelled_stop_before_fill"})
+        # the EXIT's first open (3/4) is not in the calendar yet: the order is still live
+        early = self.entry(o, low=low, sessions=3, as_of="2026-03-03",
+                           reviews=[review("x", "2026-03-03T15:00:00-05:00", "EXIT")])
+        self.assertEqual(set(self.statuses(early).values()), {"pending"})
+
+    # #4 -------------------------------------------------------------------------------------------------------
+    def test_saturday_freeze_with_a_sunday_cap_is_expired_once_the_weekend_is_covered(self):
+        # astra's counterexample: frozen Saturday 3/7, horizon 1 -> cap Sunday 3/8, scored Sunday, calendar to Friday 3/6
+        for plan in (with_sessions(5, horizon_cap_days=1, frozen_at="2026-03-07T12:00:00-05:00"),
+                     mk_plan(horizon_cap_days=1, frozen_at="2026-03-07T12:00:00-05:00")):     # new and old records
+            friday = Bars(DAYS[:5], [100.0] * 5, [100.0] * 5, [100.0] * 5)
+            r = settle(plan, [], [], friday, "2026-03-08")
+            self.assertEqual(r["cap_date"], "2026-03-08")
+            self.assertEqual(self.statuses(r), dict.fromkeys(pm.LINE_NAMES, "expired_unfilled"))
+            self.assertEqual(settle(plan, [], [], friday, "2026-03-07")["fill"]["status"], "pending")    # before the cap
+            # Friday has no bar: a missing weekday is unknown (missing data or a holiday), not "no session"
+            thursday = Bars(DAYS[:4], [100.0] * 4, [100.0] * 4, [100.0] * 4)
+            self.assertEqual(settle(plan, [], [], thursday, "2026-03-08")["fill"]["status"], "pending")
+
+    def test_a_missing_weekday_before_the_cap_keeps_a_started_order_pending(self):
+        # frozen 3/2 after the close, 5 sessions, horizon 3 -> cap Thursday 3/5; opens 98 below the band; scored Friday
+        plan = with_sessions(5, horizon_cap_days=3)
+        o, c = [99, 98, 98, 98], CLOSE[:4]
+        gap = Bars(DAYS[:3], o[:3], c[:3], c[:3], [97] * 3)      # Thursday 3/5 has no bar yet
+        self.assertEqual(settle(plan, [], [], gap, "2026-03-06")["fill"]["status"], "pending")
+        full = Bars(DAYS[:4], o, c, c, [97] * 4)                # the calendar reaches the cap date
+        self.assertEqual(settle(plan, [], [], full, "2026-03-06")["fill"]["status"], "expired_unfilled")
+        past = Bars(DAYS[:5], o + [98], CLOSE[:5], CLOSE[:5], [97] * 5)   # a session after the cap date is in the calendar
+        self.assertEqual(settle(plan, [], [], past, "2026-03-06")["fill"]["status"], "expired_unfilled")
+
+    def test_calendar_end(self):
+        self.assertIsNone(pm._calendar_end([], "2026-03-08"))
+        self.assertEqual(pm._calendar_end(DAYS[:5], "2026-03-08"), "2026-03-08")    # Fri, then Sat and Sun only
+        self.assertEqual(pm._calendar_end(DAYS[:5], "2026-03-06"), "2026-03-06")
+        self.assertEqual(pm._calendar_end(DAYS[:5], "2026-03-09"), "2026-03-06")    # Monday has no bar: unknown
+        self.assertEqual(pm._calendar_end(DAYS[:4], "2026-03-08"), "2026-03-05")
+
+
+# ---------------------------------------------------------------- rework 4: shared price preparation and paper position
+
+def response(rows, splits=(), incomplete=False, unparsed_after=0):
+    out = {"rows": [list(r) for r in rows], "splits": [list(s) for s in splits], "last_row_incomplete_session": incomplete}
+    if unparsed_after:
+        out["unparsed_splits_after_cutoff"] = unparsed_after
+    return out
+
+
+ROWS = [["2026-03-02", "50", "51", "49", "50", "50", "2000"], ["2026-03-03", "100", "102", "99", "101", "101", "1000"],
+        ["2026-03-04", "101", "103", "100", "102", "102", "1000"]]
+
+
+class AsTradedTests(unittest.TestCase):
+    def test_split_restored_and_unfinished_last_row_dropped(self):
+        prep = pm.as_traded(response(ROWS, splits=[["2026-03-03", "2:1"]], incomplete=True), "2026-03-04")
+        self.assertEqual(prep["rows"], [["2026-03-02", 100.0, 102.0, 98.0, 100.0, 100.0, 1000],
+                                        ["2026-03-03", "100", "102", "99", "101", "101", "1000"]])
+        self.assertEqual((prep["dropped"], prep["splits"], prep["unparsed_splits"], prep["unreadable"]),
+                         ("2026-03-04", [["2026-03-03", "2:1"]], [], []))
+
+    def test_rows_after_end_or_last_complete_and_splits_after_end_are_left_out(self):
+        prep = pm.as_traded(response(ROWS, splits=[["2026-03-04", "2:1"]]), "2026-03-03")
+        self.assertEqual([r[0] for r in prep["rows"]], ["2026-03-02", "2026-03-03"])
+        self.assertEqual((prep["splits"], prep["dropped"]), ([], None))
+        self.assertEqual(prep["rows"][0][1], "50")
+        late = pm.as_traded(response(ROWS), "2026-03-04", last_complete="2026-03-03")
+        self.assertEqual(([r[0] for r in late["rows"]], late["dropped"]), (["2026-03-02", "2026-03-03"], "2026-03-04"))
+
+    def test_unreadable_ratios_are_reported_for_settle(self):
+        prep = pm.as_traded(response(ROWS, splits=[["2026-03-03", "N/A"]]), "2026-03-04")
+        self.assertEqual(prep["rows"][0][1], "50")                          # not restored, not guessed
+        self.assertEqual((prep["unparsed_splits"], prep["unreadable"]), (["2026-03-03"], ["2026-03-03（N/A）"]))
+        after = pm.as_traded(response(ROWS, unparsed_after=1), "2026-03-04")
+        self.assertEqual((after["unparsed_splits"], after["unparsed_after_cutoff"]), (["2026-03-05"], 1))
+
+    def test_split_factor(self):
+        self.assertEqual([pm.split_factor(x) for x in ("2:1", "1:10", "N/A", None, "0:1", "3")], [2.0, 0.1, None, None,
+                                                                                                 None, None])
+
+
+class PositionSnapshotTests(unittest.TestCase):
+    """Base path with a 5-session order: fill 3/3 open 100 x 200 shares, R0 1000."""
+
+    def snap(self, opens=OPEN, closes=CLOSE, as_of="2026-03-06", plan=None, reviews=(), **kw):
+        plan = plan or with_sessions(5)
+        bars = mk_bars(opens, closes)
+        settled = settle(plan, [], list(reviews), bars, as_of, **kw)
+        return pm.position_snapshot(settled, bars, plan["r0"])
+
+    def test_open_position_is_valued_at_the_last_close(self):
+        s = self.snap()          # close 3/6 = 104: (104 - 100) x 200 = 800 -> 0.8R
+        self.assertEqual((s["line_status"], s["remaining_shares"], s["last_close"], s["last_close_date"]),
+                         ("open", 200, 104, "2026-03-06"))
+        self.assertEqual((s["unrealized_pnl"], s["unrealized_r"], s["reason"]), (800.0, 0.8, None))
+        self.assertEqual(s["fill"], {"filled": True, "date": "2026-03-03", "price": 100, "method": "open", "shares": 200,
+                                     "valid_sessions": 5, "sessions_scanned": 1})
+
+    def test_after_a_reduce_only_the_remaining_shares_count(self):
+        # REDUCE effective 3/3 17:00 sells 100 at the 3/4 open; 100 left: (104 - 100) x 100 = 400 -> 0.4R
+        s = self.snap(reviews=[review("r", "2026-03-03T17:00:00-05:00", "REDUCE")])
+        self.assertEqual((s["remaining_shares"], s["unrealized_pnl"], s["unrealized_r"]), (100, 400.0, 0.4))
+
+    def test_closed_position_has_no_unrealized_r(self):
+        s = self.snap(opens=GAP_OPEN, closes=GAP_CLOSE, as_of="2026-03-09")    # stopped out at the 3/5 open
+        self.assertEqual((s["line_status"], s["remaining_shares"], s["unrealized_pnl"], s["unrealized_r"]),
+                         ("closed", 0, None, None))
+        self.assertIn("closed", s["reason"])
+        self.assertEqual((s["last_close"], s["last_close_date"]), (87, "2026-03-09"))
+
+    def test_no_fill_has_no_unrealized_r_and_says_why(self):
+        pending = self.snap(as_of="2026-03-02")
+        self.assertEqual((pending["line_status"], pending["fill"]["filled"], pending["unrealized_r"]),
+                         ("pending", False, None))
+        self.assertIn("not filled yet", pending["reason"])
+        cancelled = self.snap(opens=[99, 98, 100, 100, 100, 100, 100, 100],
+                              reviews=[review("x", "2026-03-02T18:00:00-05:00", "EXIT")])
+        self.assertEqual((cancelled["line_status"], cancelled["fill"]["filled"], cancelled["remaining_shares"],
+                          cancelled["unrealized_r"]), ("cancelled_before_fill", False, 0, None))
+
+    def test_not_settleable_gives_no_numbers(self):
+        s = self.snap(splits=[["2026-03-04", "2:1"]])
+        self.assertEqual((s["line_status"], s["remaining_shares"], s["last_close"], s["unrealized_r"]),
+                         ("not_settleable", None, None, None))
+        self.assertIn("split_in_window", s["reason"])
+
+    def test_stale_close_is_flagged(self):
+        closes = list(CLOSE)
+        closes[4] = None                     # 3/6 has no close: valued at the 3/5 close 103
+        s = self.snap(closes=closes)
+        self.assertEqual((s["last_close"], s["last_close_date"], s["unrealized_pnl"]), (103, "2026-03-05", 600.0))
+        self.assertIn("stale_valuation", s["flags"])
+
+    def test_old_record_fill(self):
+        s = self.snap(plan=mk_plan())
+        self.assertEqual(s["fill"], {"filled": True, "date": "2026-03-03", "price": 100, "method": "open", "shares": 200})
+
+
+def walkthrough(start, end, frozen_at, band, stop, shares, r0, horizon, opens, closes, as_of):
+    """Synthetic bars that carry the prices of a historical walkthrough on the days that matter (weekday calendar)."""
+    days = [d for d in business_days(start, 200) if d <= end]
+    o = [opens.get(d, opens["default"]) for d in days]
+    c = [closes.get(d, closes["default"] if d < closes["switch"] else closes["after"]) for d in days]
+    plan = {"frozen_at": frozen_at, "entry_band": band, "price_invalidation": stop, "shares_planned": shares, "r0": r0,
+            "horizon_cap_days": horizon, "entry_valid_sessions": 3}
+    return settle(plan, [], [], Bars(days, o, c, list(c), list(o)), as_of)
+
+
+class WalkthroughRegressionTests(unittest.TestCase):
+    """IBM and GS (hist-plan2, astra recheck 3 hand calculation): the numbers must not change."""
+
+    def check(self, r, plan_line, hold, pairs):
+        for name, want in (("plan", plan_line), ("simple_exit", plan_line), ("hold", hold)):
+            ln = r["lines"][name]
+            self.assertEqual((ln["status"], ln["gross"], ln["costs"], ln["net"], ln["r"], ln["min_close_r"]), want, name)
+        self.assertEqual(r["pairs"], pairs)
+
+    def test_ibm(self):
+        # 54 x (242.75 - 265.71) = -1,239.84; costs 54 x (265.71 + 242.75) x 0.001 = 27.46; net -1,267.30; R -1.271
+        # hold: 54 x (266.68 - 265.71) = +52.38; costs 28.75; net +23.63; R +0.024; lowest close 221.04 -> -2.420R
+        r = walkthrough("2025-02-04", "2025-05-16", "2025-02-05T04:59:59Z", [259.0, 270.0], 246.0, 54, 996.84, 100,
+                        {"default": 255.0, "2025-02-05": 265.71, "2025-03-14": 242.75},
+                        {"default": 250.0, "switch": "2025-03-14", "after": 240.0, "2025-03-13": 245.80,
+                         "2025-04-08": 221.04, "2025-05-15": 266.68}, "2025-11-27")
+        self.assertEqual((r["fill"]["date"], r["fill"]["price"], r["cap_trading_day"]), ("2025-02-05", 265.71, "2025-05-15"))
+        self.check(r, ("closed", -1239.84, 27.46, -1267.3, -1.271, -1.079), ("closed", 52.38, 28.75, 23.63, 0.024, -2.42),
+                   {"plan_minus_hold": {"usd": -1290.93, "r": -1.295}, "plan_minus_simple": {"usd": 0.0, "r": 0.0}})
+
+    def test_gs(self):
+        # 16 x (1,074.65 - 1,148.42) = -1,180.32; costs 35.57; net -1,215.89; R -1.267; lowest close 1,065.22 -> -1.387R
+        # hold: 16 x (926.81 - 1,148.42) = -3,545.76; costs 33.20; net -3,578.96; R -3.728; lowest 865.84 -> -4.710R
+        r = walkthrough("2026-07-14", "2026-11-13", "2026-07-15T03:59:59Z", [1110.0, 1170.0], 1080.0, 16, 960.0, 120,
+                        {"default": 1100.0, "2026-07-15": 1148.42, "2026-07-20": 1074.65},
+                        {"default": 1100.0, "switch": "2026-07-20", "after": 950.0, "2026-07-17": 1065.22,
+                         "2026-09-15": 865.84, "2026-11-11": 926.81}, "2026-11-27")
+        self.assertEqual((r["fill"]["date"], r["fill"]["price"], r["cap_trading_day"]), ("2026-07-15", 1148.42, "2026-11-11"))
+        self.check(r, ("closed", -1180.32, 35.57, -1215.89, -1.267, -1.387),
+                   ("closed", -3545.76, 33.2, -3578.96, -3.728, -4.71),
+                   {"plan_minus_hold": {"usd": 2363.07, "r": 2.462}, "plan_minus_simple": {"usd": 0.0, "r": 0.0}})
+
+
 class InputValidationTests(unittest.TestCase):
     def test_errors_carry_codes(self):
         cases = [
