@@ -223,3 +223,78 @@ bash -n scripts/dev-research.sh      OK
 - Yahoo 在拆股当天、盘前的调整行为，以及收盘后几分钟内日线是否已定稿，都未联网验证。
 - 旧记录（无 `entry_valid_sessions`）不套用 #3，见上。
 - 开发时曾把一个临时拼接片段写到 `/tmp`，用完已删除（不是产物）；其余验证脚本都在 `.local/runs/rework4-20261128/`。
+
+## 返工 5（依据 Opus 复查 4，`plans/position-lifecycle-rework5.md`）
+
+执行者：Opus 5.5 实现子 Agent，2026-11-29。基线 main `144607b`（代码同 `15c90ac`）。只改了返工文件列出的文件：`data_tools.py`、`calc_tools.py`、`server.py`（两处 docstring）、`plan_math.py`、`plan_ledger.py`、三个测试文件和本证据文件。未 commit、未调用模型、未运行 `dev-research.sh`、未启动子 Agent。测试都在临时目录里跑，行情全部 mock。临时脚本放在 `.local/runs/rework5-20261129/`。
+
+### 逐条改动
+1. **开盘前缓存缺末日行（复查 #2，含 #1、#9）**，改在 `data_tools.get_price_history` 的缓存命中分支。
+   - 重取规则：缓存命中时，取观察时刻 `observed_at = checked_at or retrieved_at`。若它早于“窗口末日 `last_day`（即 `min(end, 截止日)`）纽约 16:00”，并且现在已经过了这个时刻，就重新下载一次。这条规则取代了返工 4 的“末行为获取当日且早于 16:00”，覆盖盘中、开盘前（末日行还不存在）、获取日早于末日，以及 1wk/1mo 区间。
+   - 重取结果的处理：新内容先解析、确认有行，才写入缓存并使用，`retrieved_at` 记为这次下载的时间。重取遇到 `DataToolError`、`OSError`（`curl_cffi` 的 ConnectionError/Timeout 都属于它）或 `ValueError` 时，改用缓存，并分两种情况标记：
+     - 1d 且末行就是 `last_day`：`last_row_incomplete_session=true`；
+     - 其他情况（1d 末行早于 `last_day`，或者 1wk/1mo）：新增 `last_session_missing=true`，并在 `provenance.notes` 追加一句 WARNING。
+   - 每个 key 最多多下载一次：重取成功后，新记录的观察时刻晚于收盘，之后不再重取。内容与缓存相同时，`checked_at` 也算观察时刻（沿用返工 4）。
+   - #9 有两处。缓存缺失路径改成先解析、再写缓存：坏响应照旧报 `YAHOO_CHART_INVALID`，但不再进缓存。命中缓存但内容解析失败（旧代码写进去的坏记录）时，重取一次；重取成功就替换，失败仍报 `YAHOO_CHART_INVALID`，与改前相同。
+2. **隔夜跳空（复查 #5d）**：`calc_tools.technical_stats` 只新增 `overnight_gap` 一个字段，由新函数 `_overnight_gap` 计算，已有字段与键序都不变。`server.technical_stats` 的 docstring 写明了字段，并注明“直接用，不要重算”。
+3. **position_status 兜底与文字（复查 #6、#7）**
+   - #7：`plan_ledger.position_status` 改成一层包装，原逻辑移到 `_position_status`。整段计算中出现任何意外异常（`align_prices`、`Bars`、`position_snapshot`、`_price_cutoff` 等），都返回 `status="settle_error"`。此时 `POSITION_FIELDS` 里的数字和日期全为 null（含 `as_of`、`r0`、`shares_planned`、`stop_in_effect`），`flags=[]`，`reason` 写异常类型和信息（≤300 字符）。`get_trade_plan(view="full")` 其余部分照常返回。原有的 `price_unavailable` 与 `PlanMathError→settle_error` 两条路径不变。
+   - #6：`plan_math.position_snapshot` 新增关键字参数 `exit_review_saved=False`，`_position_status` 传入“会话截止点内的复核里有没有 EXIT”。照计划线为 `pending` 且该值为真时，reason 改为 `"an EXIT review is already saved: the limit order is cancelled at the next open, before any fill; nothing is held"`，即返工文件中“已有 EXIT 复核，挂单将在下一开盘撤销”的英文写法，与其他 reason 保持同一语言。
+   - 为什么 pending 加 EXIT 就能说“下一开盘撤销”：只要 EXIT 生效后的那个开盘已经在日历里，`settle` 给出的就是 `cancelled_before_fill`，不会是 pending。所以 pending 时有 EXIT，只可能是 EXIT 生效于截止收盘之后，或者它的下一开盘还不在日历里。到那个开盘，即使能成交，也会先被撤单。其他状态的 reason 不变。
+   - `server.get_trade_plan` 的 docstring 补了这两点。
+
+### 新字段定义
+- `overnight_gap`（`technical_stats`）：
+  `{sessions, first_date, last_date, mean_pct, median_pct, suggested_min_band_half_width_pct, basis, note?}`
+  - 计算范围：去掉未完成的末行（`last_row_incomplete_session`）后，取最近 20 个已完成交易日。每天的跳空为 |开盘 − 前一交易日收盘| / 前收盘 × 100。
+  - 价格口径：用返回行里的 `open` 与 `close`，即未做分红复权的成交价。带 `as_of` 时，截止日之后的拆股已还原。跳空是比值，拆股口径不影响结果。
+  - 取值：`mean_pct`、`median_pct` 为字符串，ROUND_HALF_UP 保留两位小数；偶数个时中位数取中间两个的平均。`suggested_min_band_half_width_pct = 2 × mean_pct`，用的是取整后的均值，所以与显示的均值严格是两倍。
+  - 缺数据时：开盘为空的那天不计。可用的天数不足 10 时，三个数字都为 null，`note` 写明原因。
+- `last_session_missing`（`get_price_history`）：只在为真时出现。含义是“缓存响应的获取时刻早于窗口末日收盘，且这次重取失败；末日那一节可能不在 rows 里”，定义见上面第 1 条。读取方应把末日当作缺失，不能当作已经完整。
+
+### 对其他调用方的影响
+| 调用方 | 常见情形（获取时刻晚于窗口末日收盘） | 变化 |
+|---|---|---|
+| 所有 `get_price_history` 调用方（`technical_stats`、`pe_history`、`forward_returns`、`context_tools`、`decision_tools`、`reference_tools.get_key_moments`、`score-*`、`build-*`、`forward-select`、`audit-*`、`plan_ledger.position_status`） | 逐字不变 | 获取时刻早于窗口末日收盘的缓存，会在第一次命中时重下一次，此后数据才包含末日（改前末日行永久缺失）。本地缓存只读统计（`count_stale.py`）：22,829 个 yahoo-chart key 中，最新记录在末日收盘前获取的有 4,137 个（1d 4,118，1mo 15，1wk 4），返工 4 只覆盖其中“盘中”那部分。重取失败时数据与改前相同，多一个标记 |
+| 离线运行（断网） | 不变 | 每个需要重取的 key，每次读取都会再试一次。断网通常立即失败，最坏情况每次等 20 秒超时。失败后用缓存，不抛异常 |
+| 读 `last_row_incomplete_session` 的调用方（`technical_stats`、`plan_math.as_traded`、`score-plans`） | 不变 | 盘中缓存重取失败时照旧标记。开盘前缓存重取失败时不标这个，改标 `last_session_missing`，这些调用方目前不读它（所读的行本身是完整的，只是少了末日） |
+| `technical_stats` | 已有字段不变（`compare_head.py` 用同一份 mock 行情，与 HEAD 逐项相等） | 多一个 `overnight_gap` |
+| `get_trade_plan(view="full")` | 不变 | 意外异常不再让整个视图失败；pending 加 EXIT 时 reason 文字改变 |
+| 缓存写入 | 不变 | 无效响应不再写入；旧的无效记录在命中时会被重取替换 |
+
+### 测试
+```
+.venv/bin/python -m unittest tests.test_plan_math tests.test_plan_ledger tests.test_plan_integration tests.test_decision_integration tests.test_decision_ledger tests.test_decision_scoring tests.test_decision_events tests.test_stock_data_tools tests.test_key_moments_open -v
+Ran 417 tests ... OK        （返工 4 为 400；新增 17：stock_data_tools +12、plan_math +3、plan_ledger +2）
+bash -n scripts/dev-research.sh      OK
+.venv/bin/python -I .local/runs/rework5-20261129/compare_head.py
+data_tools common cases identical: True 10 scenarios
+technical_stats identical apart from overnight_gap: True
+```
+- **新增用例**：
+  - `test_stock_data_tools.ReworkFivePriceTests`（8）：
+    - 复查的开盘前反例（`end` 与 `as_of` 两种），只多下载一次；
+    - 重取失败的 5 种情形（HTTP 错误、`{}`、OSError、curl ConnectionError、没有末日行的响应）都标 `last_session_missing`，之后网络恢复仍能替换；
+    - 盘中重取失败只标未完成，不标缺失；
+    - 获取日早于窗口末日；
+    - 1wk/1mo 的重取与失败；
+    - 常见情形（1d/1wk/1mo，带或不带 `as_of`）不重下、结果不变；
+    - 无效响应不写缓存；
+    - 旧的无效缓存会被重取。
+  - `test_stock_data_tools.OvernightGapTests`（4）：
+    - 手算：最近 20 天中 18 天为 1%、2 天为 5%，均值 1.40、中位数 1.00、建议值 2.80；窗口外的 50% 和未完成末行都不计入；
+    - 分母是前收盘，均值 1.005 取整为 1.01；
+    - 不足 10 天时为 null，满 10 天可以算，开盘为空的那天不计；
+    - `technical_stats` 只多出这一个键，并把 `as_of` 传下去。
+  - `test_plan_math.ReworkFiveSnapshotTests`（3）：EXIT 生效于截止之后、EXIT 生效于截止之内但下一开盘还不在日历中，两种情形都给出新 reason，次日变为 `cancelled_before_fill`；`open`、`unfilled` 的 reason 不变。
+  - `test_plan_ledger.ReworkFivePositionTests`（2）：4 个注入点的意外异常都返回 `settle_error`，数字全为 null，视图照常返回；复查 #6 的反例（3/12 冻结、3/13 保存 EXIT、同日读取）走完整的 ledger 路径。
+- **新测试在改前代码上确实失败**：用 `git archive HEAD` 把 HEAD 代码放到 `.local/runs/rework5-20261129/head/`，再用新测试文件去跑，共 7 个 FAIL、18 个 ERROR（按子测试计）。以下 2 个守护用例在新旧代码上都通过：“盘中失败只标未完成”“常见情形不重下、结果不变”。
+- **常见情形逐字不变**：`GOLDEN_COMMON`（返工 4 之前代码的快照）仍然相等。`compare_head.py` 另外对比了 HEAD 与现代码在 10 个常见场景上的完整输出（7 个 golden 场景，加上 1d/1wk/1mo 收盘后获取再走缓存），结果相同。
+
+### 未完成项与限制
+- 主会话负责：`trade-plan/SKILL.md` 第 64 行改为读 `technical_stats.overnight_gap.suggested_min_band_half_width_pct`，不再让模型手算（复查 #5d 的 Skill 侧）；`plan-review` 补写 `settle_error` 的写法（“无法确认”），以及“pending 但已有 EXIT”的含义（复查 #5c）。
+- 窗口末日是周末或假日时，规则仍按“末日 16:00”判断：周六 16:00 前取到、以周六为末日的窗口会多重下一次，这次下载其实不必要。如果这次重下失败，还会误标 `last_session_missing`（notes 写的是“可能缺失”）。没有引入交易日历。
+- 重取失败不会写入任何记录，所以断网期间每次读取都会重试。没有加进程内的失败记忆。
+- 复查 #8（“收盘”以 16:00 整点为界，收盘竞价定稿可能晚几分钟）没有改。#3（cap 落在周末、周一缺价时状态不单调）和 #4（回放补写过去的计划）不在本轮范围。
+- 既有问题，本轮未改：`as_of` 为盘中某个时刻（带时分）时，新下载或重取得到的当天完整日线不会被标为未完成。L1 的调用都只用日期，不受影响。
+- 本地缓存规模只做了只读统计，没有实际联网重下验证。

@@ -396,6 +396,191 @@ class ReworkFourPriceTests(unittest.TestCase):
             self.assertIsNone(ratio(bad), bad)
 
 
+# ---------------------------------------------------------------- rework 5: windows cached before their last close
+
+PREOPEN = "2025-01-03T13:00:00Z"       # 08:00 New York on 01-03: the 01-03 row does not exist yet
+PREOPEN_BODY = _chart([("2025-01-02", 100, 101, 99, 100, 1000)])
+WEEKLY_MIDWEEK = _chart([("2024-12-30", 100, 106, 99, 104, 3000)])
+WEEKLY_FINAL = _chart([("2024-12-30", 100, 106, 98, 101, 4000)])
+
+
+def _price_key(start="2024-12-01", end="2025-01-03", interval="1d"):
+    from datetime import date, time, timedelta
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    return {"provider": "yahoo-chart", "ticker": "AAA", "interval": interval,
+            "period1": int(datetime.combine(first, time(0, 0), NY).timestamp()),
+            "period2": int(datetime.combine(last + timedelta(days=1), time(0, 0), NY).timestamp())}
+
+
+BROKEN_DOWNLOADS = (data_tools.DataToolError("YAHOO_HTTP_500"), b"{}", OSError("offline"), _NETWORK_ERROR)
+
+
+class ReworkFivePriceTests(unittest.TestCase):
+    """Opus review 4 #2 (a window cached before its last day's close) and #9 (bodies parsed before they are cached)."""
+
+    def test_pre_open_cache_is_downloaded_again_once(self):
+        # the review's counterexample: cached at 08:00 New York on 01-03, read later with end=01-03
+        for kw in ({"end": "2025-01-03"}, {"as_of": "2025-01-03"}):
+            with self.subTest(**kw), _CacheDir():
+                first = _read(data_tools, _Feed(PREOPEN_BODY), PREOPEN, **kw)
+                self.assertEqual([r[0] for r in first["rows"]], ["2025-01-02"])
+                self.assertNotIn("last_session_missing", first)          # a fresh download is never flagged
+                feed = _Feed(FINAL)
+                later = _read(data_tools, feed, LATER, **kw)
+                self.assertEqual(feed.downloads, 1)
+                self.assertEqual([r[0] for r in later["rows"]], ["2025-01-02", "2025-01-03"])
+                self.assertEqual(later["rows"][-1][3:5], ["100", "101"])
+                self.assertFalse(later["last_row_incomplete_session"])
+                self.assertNotIn("last_session_missing", later)
+                self.assertEqual(later["provenance"]["retrieved_at"], LATER)
+                # seen after the close now: at most one extra download per key
+                self.assertEqual(_read(data_tools, _Feed(AssertionError("cache")), LATER, **kw), later)
+
+    def test_pre_open_cache_that_cannot_be_downloaded_again_is_flagged_missing(self):
+        with _CacheDir():
+            _read(data_tools, _Feed(PREOPEN_BODY), PREOPEN, end="2025-01-03")
+            for broken in BROKEN_DOWNLOADS + (_chart([("2025-01-06", 1, 1, 1, 1, 1)]),):
+                with self.subTest(broken=str(broken)[:30]):
+                    got = _read(data_tools, _Feed(broken), LATER, end="2025-01-03")
+                    self.assertEqual([r[0] for r in got["rows"]], ["2025-01-02"])
+                    self.assertIs(got["last_session_missing"], True)
+                    self.assertFalse(got["last_row_incomplete_session"])
+                    self.assertIn("2025-01-03 close", got["provenance"]["notes"])
+                    self.assertEqual(got["provenance"]["retrieved_at"], PREOPEN)
+            recovered = _read(data_tools, _Feed(FINAL), LATER, end="2025-01-03")
+            self.assertEqual(recovered["rows"][-1][0], "2025-01-03")
+            self.assertNotIn("last_session_missing", recovered)
+
+    def test_midday_fallback_is_incomplete_not_missing(self):
+        with _CacheDir():
+            _read(data_tools, _Feed(MIDDAY), NOON, as_of="2025-01-03")
+            got = _read(data_tools, _Feed(OSError("offline")), LATER, as_of="2025-01-03")
+        self.assertTrue(got["last_row_incomplete_session"])
+        self.assertNotIn("last_session_missing", got)
+
+    def test_cache_seen_on_an_earlier_day_than_the_window_end(self):
+        # cached on Saturday 01-04 for a window ending Monday 01-06: the 01-06 session came later
+        monday = _chart([("2025-01-02", 100, 101, 99, 100, 1000), ("2025-01-03", 105, 106, 100, 101, 2000),
+                         ("2025-01-06", 101, 103, 100, 102, 1500)])
+        with _CacheDir():
+            _read(data_tools, _Feed(FINAL), "2025-01-04T15:00:00Z", end="2025-01-06")
+            feed = _Feed(monday)
+            got = _read(data_tools, feed, LATER, end="2025-01-06")
+        self.assertEqual((feed.downloads, got["rows"][-1][0]), (1, "2025-01-06"))
+
+    def test_weekly_and_monthly_bars_are_downloaded_again_too(self):
+        for interval in ("1wk", "1mo"):
+            with self.subTest(interval=interval), _CacheDir():
+                _read(data_tools, _Feed(WEEKLY_MIDWEEK), NOON, end="2025-01-03", interval=interval)
+                failed = _read(data_tools, _Feed(OSError("offline")), LATER, end="2025-01-03", interval=interval)
+                self.assertEqual((failed["rows"][-1][3], failed["last_session_missing"]), ("99", True))
+                self.assertFalse(failed["last_row_incomplete_session"])
+                feed = _Feed(WEEKLY_FINAL)
+                got = _read(data_tools, feed, LATER, end="2025-01-03", interval=interval)
+                self.assertEqual((feed.downloads, got["rows"][-1][3], got["rows"][-1][4]), (1, "98", "101"))
+                self.assertNotIn("last_session_missing", got)
+                self.assertEqual(_read(data_tools, _Feed(AssertionError("cache")), LATER, end="2025-01-03",
+                                       interval=interval), got)
+
+    def test_common_case_is_not_downloaded_again_and_unchanged(self):
+        # seen after the window's last close (any interval, with or without as_of): served from the cache, no new key
+        cases = [({"end": "2025-01-03"}, FINAL), ({"as_of": "2025-01-03"}, FINAL),
+                 ({"end": "2025-01-03", "interval": "1wk"}, WEEKLY_FINAL),
+                 ({"end": "2025-01-03", "interval": "1mo"}, WEEKLY_FINAL)]
+        for kw, body in cases:
+            with self.subTest(**kw), _CacheDir():
+                first = _read(data_tools, _Feed(body), EVENING, **kw)
+                self.assertNotIn("last_session_missing", first)
+                self.assertEqual(_read(data_tools, _Feed(AssertionError("cache")), LATER, **kw), first)
+
+    def test_an_invalid_body_is_not_cached(self):
+        with _CacheDir():
+            with self.assertRaisesRegex(data_tools.DataToolError, "YAHOO_CHART_INVALID"):
+                _read(data_tools, _Feed(b"{}"), LATER, end="2025-01-03")
+            self.assertIsNone(data_tools.settings.cache().lookup(_price_key()))
+            feed = _Feed(FINAL)
+            self.assertEqual(_read(data_tools, feed, LATER, end="2025-01-03")["rows"][-1][0], "2025-01-03")
+            self.assertEqual(feed.downloads, 1)
+
+    def test_an_unreadable_cached_body_is_downloaded_again(self):
+        # a body cached by older code (stored before it was parsed)
+        with _CacheDir():
+            data_tools.settings.cache().store(_price_key(), b"{}", retrieved_at=EVENING)
+            for broken in BROKEN_DOWNLOADS:
+                with self.subTest(broken=str(broken)[:30]):
+                    with self.assertRaisesRegex(data_tools.DataToolError, "YAHOO_CHART_INVALID"):
+                        _read(data_tools, _Feed(broken), LATER, end="2025-01-03")
+            feed = _Feed(FINAL)
+            got = _read(data_tools, feed, LATER, end="2025-01-03")
+            self.assertEqual((feed.downloads, got["rows"][-1][0]), (1, "2025-01-03"))
+            self.assertEqual(_read(data_tools, _Feed(AssertionError("cache")), LATER, end="2025-01-03"), got)
+
+
+def _gap_prices(opens, closes, incomplete=False):
+    from datetime import date, timedelta
+    days = [(date(2025, 2, 1) + timedelta(days=k)).isoformat() for k in range(len(opens))]
+    return {"ticker": "AAA", "columns": ["date", "open", "high", "low", "close", "adj_close", "volume"],
+            "rows": [[d, None if o is None else str(o), str(c), str(c), str(c), str(c), "1000"]
+                     for d, o, c in zip(days, opens, closes)],
+            "last_row_incomplete_session": incomplete,
+            "provenance": {"source_id": "yahoo-chart:AAA", "as_of": days[-1]}}
+
+
+class OvernightGapTests(unittest.TestCase):
+    """Rework 5 #2: technical_stats.overnight_gap = |open - previous close| / previous close over 20 completed sessions."""
+
+    def test_hand_calculation_uses_only_the_last_20_completed_sessions(self):
+        # 23 bars, closes 100. Gaps of sessions 2..23: session 2 = 50% (outside the last 20), sessions 3..20 = 1%,
+        # sessions 21, 22 = 5% (opens 105, 95), session 23 is unfinished (open 130) and left out.
+        opens = [100, 150] + [101, 99] * 9 + [105, 95, 130]
+        got = calc_tools._overnight_gap(_gap_prices(opens, [100] * 23, incomplete=True))
+        # mean = (18 x 1 + 2 x 5) / 20 = 1.40; median = 1.00; suggested = 2 x 1.40 = 2.80
+        self.assertEqual((got["sessions"], got["first_date"], got["last_date"]), (20, "2025-02-03", "2025-02-22"))
+        self.assertEqual((got["mean_pct"], got["median_pct"], got["suggested_min_band_half_width_pct"]),
+                         ("1.40", "1.00", "2.80"))
+        self.assertNotIn("note", got)
+
+    def test_gap_is_relative_to_the_previous_close_and_rounded_half_up(self):
+        # closes 100, 200, 100, ...; each open is 1% above a previous close of 100 or 0.5% below one of 200
+        closes = [100, 200] * 5 + [100]
+        opens = [100] + [101 if c == 100 else 199 for c in closes[:-1]]
+        got = calc_tools._overnight_gap(_gap_prices(opens, closes))
+        self.assertEqual((got["sessions"], got["mean_pct"], got["median_pct"]), (10, "0.75", "0.75"))
+        # nine 1% gaps and one 1.05% gap: mean 1.005 -> 1.01 (half up), suggested = 2 x 1.01 = 2.02
+        got = calc_tools._overnight_gap(_gap_prices([100] + [101] * 9 + ["101.05"], [100] * 11))
+        self.assertEqual((got["mean_pct"], got["median_pct"], got["suggested_min_band_half_width_pct"]),
+                         ("1.01", "1.00", "2.02"))
+
+    def test_fewer_than_10_sessions_is_null_with_a_note(self):
+        got = calc_tools._overnight_gap(_gap_prices([100] * 10, [100] * 10))       # 9 gaps
+        self.assertEqual(got["sessions"], 9)
+        self.assertEqual((got["mean_pct"], got["median_pct"], got["suggested_min_band_half_width_pct"]), (None,) * 3)
+        self.assertIn("need 10", got["note"])
+        ten = calc_tools._overnight_gap(_gap_prices([100] * 11, [100] * 11))
+        self.assertEqual((ten["sessions"], ten["mean_pct"], ten["suggested_min_band_half_width_pct"]), (10, "0.00", "0.00"))
+        # a missing open removes that session; the unfinished last row does not count
+        holes = calc_tools._overnight_gap(_gap_prices([100, None] + [100] * 9, [100] * 11))
+        self.assertEqual((holes["sessions"], holes["mean_pct"]), (9, None))
+        cut = calc_tools._overnight_gap(_gap_prices([100] * 11, [100] * 11, incomplete=True))
+        self.assertEqual((cut["sessions"], cut["mean_pct"]), (9, None))
+
+    def test_technical_stats_only_adds_the_field_and_passes_the_cutoff(self):
+        calls = []
+        opens = [100, 102] * 15
+
+        def prices(ticker, start=None, as_of=None, **_):
+            calls.append((ticker, as_of))
+            return dict(_gap_prices(opens, [100 + (i % 3) for i in range(30)]), ticker=ticker)
+
+        with mock.patch.object(data_tools, "get_price_history", side_effect=prices):
+            got = calc_tools.technical_stats("AAA", as_of="2025-03-03")
+        self.assertEqual(list(got), ["ticker", "benchmark", "last_date", "statistics", "moving_averages_adjusted_close",
+                                     "overnight_gap", "provenance", "notes"])
+        self.assertEqual(calls, [("AAA", "2025-03-03"), ("SPY", "2025-03-03")])
+        self.assertEqual(got["overnight_gap"], calc_tools._overnight_gap(prices("AAA")))
+        self.assertEqual(got["overnight_gap"]["sessions"], 20)
+
+
 class SearchTests(unittest.TestCase):
     def test_phrase_then_word_fallback_and_front_matter_last(self):
         text = "Cover: convertible preferred. " + "x" * 7000 + " The Preferred Stock will convert on the mandatory conversion date. "

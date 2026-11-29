@@ -628,8 +628,12 @@ def as_traded(response: dict, end: str, last_complete: str | None = None) -> dic
 
 # ---------------------------------------------------------------- paper position at a cutoff
 
-def position_snapshot(settled: dict, bars: Bars, r0: float) -> dict[str, Any]:
+def position_snapshot(settled: dict, bars: Bars, r0: float, *, exit_review_saved: bool = False) -> dict[str, Any]:
     """The plan line's paper position at `settled["as_of"]`, from a `settle` result computed on the same `bars`.
+
+    `exit_review_saved`: the caller's records (cut at the session cutoff) hold an EXIT review. A plan line that is
+    still `pending` then only says so in `reason`: that EXIT is effective after as_of's close or its next open is not
+    in `bars` yet, and the order is cancelled at that open (settle gives cancelled_before_fill once it is).
 
     fill: whether the PLAN line bought (an order cancelled by an EXIT review counts as not filled even when the
     comparison lines filled), with date, price, method, shares, and the order's valid_sessions / sessions_scanned.
@@ -674,6 +678,10 @@ def position_snapshot(settled: dict, bars: Bars, r0: float) -> dict[str, Any]:
                          "one per-share basis or cannot be valued, so the position cannot be computed")
         return out
     out["remaining_shares"] = 0
+    if status == "pending" and exit_review_saved:
+        out["reason"] = ("an EXIT review is already saved: the limit order is cancelled at the next open, before any "
+                         "fill; nothing is held")
+        return out
     out["reason"] = {
         "pending": "the limit order has not filled yet and is still live (see fill.sessions_scanned / valid_sessions)",
         "unfilled": "the limit order expired without a fill: nothing is held",

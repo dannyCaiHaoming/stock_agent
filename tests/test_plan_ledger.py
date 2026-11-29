@@ -848,6 +848,53 @@ class ReworkFourLedgerTests(LedgerCase):
         self.choose(pid, pid, "followed", "", day="2026-03-05")      # a choice may share the freeze instant
 
 
+class ReworkFivePositionTests(LedgerCase):
+    """Opus review 4 #7 (any unexpected error computing position_status is settle_error, the view still returns) and
+    #6 (a pending order with an EXIT review saved the same replay day). Prices: tests.test_plan_integration's fake."""
+
+    def full(self, pid, day, **patches):
+        from product.mcp import data_tools
+        from tests.test_plan_integration import fake_price_history
+        with self.replay(day), mock.patch.object(data_tools, "get_price_history", fake_price_history()):
+            if patches:
+                target, error = patches["target"], patches["error"]
+                with mock.patch(target, side_effect=error):
+                    return plan_ledger.get_trade_plan(pid, view="full", position=True)
+            return plan_ledger.get_trade_plan(pid, view="full", position=True)
+
+    def test_unexpected_error_is_settle_error_and_the_view_still_returns(self):
+        pid = self.save()["plan_id"]
+        self.assertEqual(self.full(pid, "2026-03-06")["position_status"]["status"], "ok")
+        for target, error in (("product.deterministic.plan_math.position_snapshot", RuntimeError("boom")),
+                              ("product.deterministic.decision_scoring.align_prices", KeyError("2026-03-03")),
+                              ("product.deterministic.plan_math.Bars", TypeError("bad bars")),
+                              ("product.mcp.plan_ledger._price_cutoff", ValueError("clock"))):
+            with self.subTest(target=target.rsplit(".", 1)[-1]):
+                got = self.full(pid, "2026-03-06", target=target, error=error)
+                self.assertTrue(got["found"])
+                self.assertIn("## 论点", got["report_markdown"])
+                ps = got["position_status"]
+                self.assertEqual(ps["status"], "settle_error")
+                for key in plan_ledger.POSITION_FIELDS:
+                    self.assertIsNone(ps[key], key)
+                self.assertEqual(ps["flags"], [])
+                self.assertIn(type(error).__name__, ps["reason"])
+                self.assertLessEqual(len(ps["reason"]), 300)
+
+    def test_exit_saved_before_the_fill_on_the_same_replay_day(self):
+        # the review's counterexample: frozen 3/12; 3/13 opens 110 above the band [98, 102] (low 110): pending;
+        # EXIT saved in the 3/13 replay (effective 23:59:59) and read the same day
+        pid = self.save(replay_as_of="2026-03-12", review_dates=["2026-03-25"])["plan_id"]
+        self.assertIn("still live", self.full(pid, "2026-03-13")["position_status"]["reason"])
+        self.review(pid, replay_as_of="2026-03-13", evidence=[evidence("2026-03-13")])
+        same_day = self.full(pid, "2026-03-13")["position_status"]
+        self.assertEqual((same_day["status"], same_day["line_status"], same_day["unrealized_r"]), ("ok", "pending", None))
+        self.assertIn("EXIT review is already saved", same_day["reason"])
+        self.assertIn("records_after_price_cutoff", same_day["flags"])
+        next_day = self.full(pid, "2026-03-16")["position_status"]
+        self.assertEqual(next_day["line_status"], "cancelled_before_fill")
+
+
 class EvidenceTimeTests(LedgerCase):
     """Rework 1 #2: a bare date is the interval [00:00, 23:59:59] New York."""
 

@@ -679,12 +679,27 @@ def _price_cutoff(replay_session: bool, today: date, now: datetime | None = None
     return (ny.date() if ny.time() >= time(16, 0) else ny.date() - timedelta(days=1)).isoformat()
 
 
+POSITION_FIELDS = ("as_of", "last_session", "line_status", "fill", "remaining_shares", "last_close", "last_close_date",
+                   "unrealized_pnl", "unrealized_r", "r0", "shares_planned", "stop_in_effect")
+
+
 def position_status(bundle: dict[str, Any], replay_session: bool, today: date, *,
                     now: datetime | None = None) -> dict[str, Any]:
     """Paper position of the plan line at the review cutoff, computed here (not by the model): prices from
     data_tools.get_price_history (with as_of, SPY calendar), plan_math.as_traded and plan_math.settle on the records of
     `bundle` (already cut at the session cutoff), then plan_math.position_snapshot. A price failure is
-    status "price_unavailable" with every number None (never 0); a settlement error is "settle_error"."""
+    status "price_unavailable" with every number None (never 0); a settlement error is "settle_error". Rework 5: any
+    other unexpected error anywhere in the computation is also "settle_error", with every number None and a short
+    reason, so it never makes get_trade_plan fail."""
+    try:
+        return _position_status(bundle, replay_session, today, now=now)
+    except Exception as exc:  # noqa: BLE001 - reported as settle_error, never as a zero position or a failed view
+        return {"status": "settle_error", "basis": POSITION_BASIS, **{k: None for k in POSITION_FIELDS},
+                "flags": [], "reason": f"position not computed (unexpected error): {type(exc).__name__}: {exc}"[:300]}
+
+
+def _position_status(bundle: dict[str, Any], replay_session: bool, today: date, *,
+                     now: datetime | None = None) -> dict[str, Any]:
     from product.deterministic import decision_scoring as ds
     from product.deterministic import plan_math
     from product.mcp import data_tools
@@ -725,7 +740,8 @@ def position_status(bundle: dict[str, Any], replay_session: bool, today: date, *
     except plan_math.PlanMathError as exc:
         out.update(status="settle_error", as_of=eff, reason=f"settlement failed: {exc}"[:300])
         return out
-    snapshot = plan_math.position_snapshot(settled, bars, plan["r0"])
+    snapshot = plan_math.position_snapshot(settled, bars, plan["r0"],
+                                           exit_review_saved=any(r.get("action") == "EXIT" for r in bundle["reviews"]))
     flags = out["flags"] + snapshot.pop("flags")
     close = datetime.combine(date.fromisoformat(eff), time(16, 0), tzinfo=NY)
     if any(_dt(r["effective_at"]) > close for r in bundle["revisions"]) or \

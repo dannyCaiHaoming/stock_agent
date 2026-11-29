@@ -60,6 +60,12 @@
 - 主会话按复查补改：重取遇网络异常（OSError、curl_cffi ConnectionError）也回退缓存并保留未完成标记（原来会直接抛出，比改前更差），补测试；plan-review “跌破”改为“收盘低于或等于”，查不到精确发布时间时不填、不编造。389 个测试通过。
 - 记为后续（不阻断 L1）：开盘前缓存的窗口永久缺末日行（共享工具，约 5,085 条缓存属此类，影响 key moments / technical_stats 的同日回放）；周末 cap 加周一缺价时状态短暂退回 pending；回放中“补写过去”的新计划不检查账本中已有的未来计划；position_status 的若干状态在 Skill 中未逐一说明；隔夜跳空均值让模型自己算（应由工具给出）；缓存缺失路径仍先写后解析；16:00 整点即视为收盘。
 
+## 返工 5（2026-11-29，实跑前修补）
+- [plans/position-lifecycle-rework5.md](../plans/position-lifecycle-rework5.md)，Opus 5.5 实现：缓存观察时刻早于窗口末日收盘即重取一次（覆盖盘前、盘中、周线月线；先解析后写缓存；失败回退并标 `last_row_incomplete_session` 或 `last_session_missing`）；`technical_stats` 新增 `overnight_gap`（20 个已完成交易日 |开盘−前收盘|/前收盘 的均值、中位数与 `suggested_min_band_half_width_pct`）；`position_status` 意外异常记 `settle_error`，挂单中已有 EXIT 时说明撤单在途。
+- 主会话：trade-plan 改为照抄 `overnight_gap` 建议半宽；plan-review 按 `position_status` 状态说明各动作含义，已离场或挂单失效时仍存 EXIT 关闭记录（否则占着进行中的名额、同股无法重开）。
+- 另一个 Opus 5.5 只读复查（`.local/runs/lifecycle-design-20261128/opus-review5.md`）：可以提交，无阻断；Skill 两处文字问题已按建议改。417 个测试通过。
+- 注意：首次联网跑批量脚本时，约 4,100 个陈旧缓存 key 会各重下一次以补上末日行；已登记的历史评分若重算，数字可能有微小变化。
+
 ## 未完成
 - 用户 2026-11-28：历史走查**不能**代替真实前瞻用例，L1 仍待 NVDA（12-04 之后）。
 - **真实前瞻用例改为：12-04（10-Q 截止）之后对 NVDA 用修订后的 Skill 重跑**；形成计划则在下一次公开事件后复核，L1 收口。

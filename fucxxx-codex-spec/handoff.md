@@ -7,8 +7,8 @@
 
 ## 当前焦点
 - 当前路线：**交易计划生命周期**（2026-11-28 起），总设计 [docs/design-position-lifecycle-2026-11-28.md](../docs/design-position-lifecycle-2026-11-28.md)，已确认（§8 用户已答）。
-- 当前 MVP：L1 可用性，子设计 [designs/position-lifecycle.md](designs/position-lifecycle.md)，plan [plans/position-lifecycle-impl.md](plans/position-lifecycle-impl.md)（返工 [rework1](plans/position-lifecycle-rework1.md)、[rework2](plans/position-lifecycle-rework2.md)、[rework3](plans/position-lifecycle-rework3.md)、[rework4](plans/position-lifecycle-rework4.md)）。
-- 状态：实现完成（返工 4 次；返工 3 限价挂单，返工 4 由 Opus 实现、Opus 独立复查无阻断）；389 个离线测试通过；三个固定用例 A/B/C 通过；历史走查 4 例（IBM/TER/GS/MRVL，照计划 +36.5R、持有 +35.4R，不是效果证据；用户认为不能代替真实前瞻）；plan-review 加入浮盈保护判断；**真实前瞻用例：NVDA，12-04（10-Q 截止）后用修订后的 trade-plan 重跑**（11-28 两次实时尝试 NVDA not_formed、PL wait；与 astra 讨论后修订 Skill）。验收记录 [evidence/position-lifecycle-acceptance.md](evidence/position-lifecycle-acceptance.md)。
+- 当前 MVP：L1 可用性，子设计 [designs/position-lifecycle.md](designs/position-lifecycle.md)，plan [plans/position-lifecycle-impl.md](plans/position-lifecycle-impl.md)（返工 [rework1](plans/position-lifecycle-rework1.md)、[rework2](plans/position-lifecycle-rework2.md)、[rework3](plans/position-lifecycle-rework3.md)、[rework4](plans/position-lifecycle-rework4.md)、[rework5](plans/position-lifecycle-rework5.md)）。
+- 状态：实现完成（返工 5 次；返工 3 限价挂单，返工 4、5 由 Opus 实现、Opus 独立复查无阻断）；417 个离线测试通过；三个固定用例 A/B/C 通过；历史走查 4 例（IBM/TER/GS/MRVL，照计划 +36.5R、持有 +35.4R，不是效果证据；用户认为不能代替真实前瞻）；plan-review 加入浮盈保护判断；**真实前瞻用例：NVDA，12-04（10-Q 截止）后用修订后的 trade-plan 重跑**（11-28 两次实时尝试 NVDA not_formed、PL wait；与 astra 讨论后修订 Skill）。验收记录 [evidence/position-lifecycle-acceptance.md](evidence/position-lifecycle-acceptance.md)。
 - 前一路线 Decision-First：P0 完成并推送（021199f）；P1 代码完成并提交（0cb36e7、5ea1d8c），第二版盲读材料在 [evidence/decision-card-blindread.md](evidence/decision-card-blindread.md)，**用户结论待记录**；P2 协议 v1 保留、暂不开跑（用户：先做完 P1）。
 - 代码基线：`main` 15c90ac（返工 4 已提交并推送 2026-11-29）。
 - Skill 包根与阶段能力入口：Claude Code `~/.claude/skills/`，Codex `~/.codex/skills/`；design 能力 2026-11-28 实际读取。
@@ -43,6 +43,7 @@
   - 每日预期快照缺 11-02～11-06 与 11-20 至今。
   - 协议 §6 要求 W ≥ 3L，P2 最早约 48 周后才有判定，roadmap 原“约 32 周”不成立。
 - 以上 P2 相关项只在 P2 开跑前需要处理。
+- 首次联网跑批量脚本（score-*、build-*、key moments）时，约 4,100 个陈旧缓存 key 会各重下一次补末日行（返工 5），可能遇到 Yahoo 限流。
 
 ## 下一步
 - 12-04 之后 NVDA 重跑：`trade-plan` 出计划→ 用户复述失效条件 → 下一次公开事件后 `plan-review` → `score-plans.py` 结算 → 回填验收记录，L1 收口。

@@ -34,7 +34,12 @@ description: 交易计划复核（纸面）：对一份已冻结的交易计划�
    在这一步结束前，把结论和证据先写进报告的“论点复核”一节。
 
 ### 第二步：价格与动作
-5. `get_trade_plan(plan_id)`（完整视图：失效位、入场、以往动作，以及 Python 算好的纸面持仓状态 `position_status`）、`get_price_history`（计划冻结以来）、`get_market_context`：当前价格与失效位的距离、自成交以来的涨跌、大盘与板块同期表现。价格失效位本身是原计划条件，在这里核对：收盘已低于或等于失效位就写明（结算会在下一开盘按规则离场）。
+5. `get_trade_plan(plan_id)`（完整视图：失效位、入场、以往动作，以及 Python 算好的纸面持仓状态 `position_status`）。先按 `position_status` 确认这笔现在处于什么状态，再决定动作的含义：
+   - **尚未成交（挂单中）**：HOLD = 继续挂单；EXIT = 撤单（下一开盘生效）；REDUCE 无意义，不要用。论点 `weakened` 时在 HOLD 与 EXIT 之间选：放弃条件还没出现、只是变弱，可以继续挂单并写明；倾向不买了就 EXIT。reason 为 "an EXIT review is already saved…" 时撤单已在途，计划已不在进行中，**不要再存复核**，只写复盘要点；
+   - **已成交、持有中**：HOLD / REDUCE（卖剩余一半）/ EXIT 照常；
+   - **收盘已触失效位、下一开盘离场**（`exit_pending_at_as_of`），或**已离场、挂单已失效**（止损离场、`unfilled`、`cancelled_stop_before_fill`、到期）：仍按第 6 步存 `EXIT`，`action_reason` 写“已离场 / 挂单已失效，关闭记录”。这不改变结算，但不存的话这份计划会一直占着进行中的名额，同一只股票也无法重开；然后写复盘要点；
+   - **`price_unavailable`、`settle_error` 或 `not_settleable`**：写“无法确认”和原因，不要自己估算持仓。
+   然后 `get_price_history`（计划冻结以来）、`get_market_context`：当前价格与失效位的距离、自成交以来的涨跌、大盘与板块同期表现。价格失效位本身是原计划条件，在这里核对：收盘已低于或等于失效位就写明（结算会在下一开盘按规则离场）。
 6. 动作，三选一，必须能追到原计划条件：
    - `HOLD`：论点 unchanged / strengthened，价格未触失效位；
    - `REDUCE`（卖剩余的一半）：论点 weakened，或你认为风险明显上升但放弃条件尚未满足；

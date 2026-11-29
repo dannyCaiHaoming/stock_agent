@@ -995,6 +995,43 @@ class PositionSnapshotTests(unittest.TestCase):
         self.assertEqual(s["fill"], {"filled": True, "date": "2026-03-03", "price": 100, "method": "open", "shares": 200})
 
 
+class ReworkFiveSnapshotTests(unittest.TestCase):
+    """Opus review 4 #6: a pending order with an EXIT review already saved says it is cancelled at the next open."""
+
+    ABOVE = [99, 110, 110, 110, 110, 110, 110, 110]       # every open above the band [99, 101], low = open: no fill
+
+    def snap(self, as_of, reviews, saved, opens=ABOVE):
+        plan, bars = with_sessions(5), mk_bars(opens, CLOSE)
+        settled = settle(plan, [], list(reviews), bars, as_of)
+        return pm.position_snapshot(settled, bars, plan["r0"], exit_review_saved=saved)
+
+    def test_exit_after_the_price_cutoff(self):
+        # EXIT effective 3/4 23:59:59 (a replay review that day): settle at 3/4 ignores it, the order is still pending
+        exit_ = [review("x", "2026-03-04T23:59:59-05:00", "EXIT")]
+        s = self.snap("2026-03-04", exit_, True)
+        self.assertEqual((s["line_status"], s["remaining_shares"], s["unrealized_r"]), ("pending", 0, None))
+        self.assertEqual(s["reason"], "an EXIT review is already saved: the limit order is cancelled at the next open, "
+                                      "before any fill; nothing is held")
+        self.assertIn("still live", self.snap("2026-03-04", [], False)["reason"])     # no EXIT: unchanged text
+        # the next session: cancelled_before_fill, its own reason
+        after = self.snap("2026-03-05", exit_, True)
+        self.assertEqual((after["line_status"], after["reason"]),
+                         ("cancelled_before_fill", "an EXIT review cancelled the order before any fill: nothing is held"))
+
+    def test_exit_within_the_cutoff_whose_open_is_not_in_the_bars_yet(self):
+        s = self.snap("2026-03-04", [review("x", "2026-03-04T15:00:00-05:00", "EXIT")], True)
+        self.assertEqual(s["line_status"], "pending")
+        self.assertIn("EXIT review is already saved", s["reason"])
+
+    def test_other_statuses_keep_their_reason(self):
+        exit_ = [review("x", "2026-03-06T23:59:59-05:00", "EXIT")]
+        held = self.snap("2026-03-06", exit_, True, opens=OPEN)            # filled 3/3: still open at 3/6
+        self.assertEqual((held["line_status"], held["reason"]), ("open", None))
+        unfilled = self.snap("2026-03-10", [review("x", "2026-03-10T23:59:59-04:00", "EXIT")], True)
+        self.assertEqual((unfilled["line_status"], unfilled["reason"]),
+                         ("unfilled", "the limit order expired without a fill: nothing is held"))
+
+
 def walkthrough(start, end, frozen_at, band, stop, shares, r0, horizon, opens, closes, as_of):
     """Synthetic bars that carry the prices of a historical walkthrough on the days that matter (weekday calendar)."""
     days = [d for d in business_days(start, 200) if d <= end]

@@ -200,7 +200,11 @@ def get_peer_snapshot(tickers: list[str]) -> dict:
 @point_in_time
 def technical_stats(ticker: str, benchmark: str = "SPY", as_of: str | None = None) -> dict:
     """20/60/252-session total and relative return, annualized volatility, max drawdown, volume ratio,
-    window high/low, and 50/200-day moving averages, versus a benchmark ETF."""
+    window high/low, and 50/200-day moving averages, versus a benchmark ETF. overnight_gap: {sessions, first_date,
+    last_date, mean_pct, median_pct, suggested_min_band_half_width_pct, basis, note?}: mean and median of
+    |open - previous close| / previous close in percent (2 places) over the last 20 completed sessions, from prices as
+    traded at the cutoff; suggested_min_band_half_width_pct = 2 x mean_pct (use it as computed, do not recompute).
+    With fewer than 10 such sessions the numbers are null and `note` says why."""
     return calc_tools.technical_stats(ticker, benchmark=benchmark, as_of=as_of)
 
 
@@ -723,8 +727,11 @@ def get_trade_plan(plan_id: str, view: str = "full") -> dict:
     ((last_close - fill price) x remaining_shares, before costs), unrealized_r (unrealized_pnl / r0), r0,
     shares_planned, stop_in_effect (the current price_invalidation, for the next close), flags, reason, basis}.
     unrealized_r is null whenever nothing is held (not filled, closed, not settleable) and `reason` says why; with
-    status price_unavailable every number is null (never read it as 0). It fetches prices, so it may take a few
-    seconds. view=thesis (step one of a review, before looking at price): {found, plan_id, view, ticker, plan
+    status price_unavailable or settle_error every computed number (fill, remaining_shares, last_close,
+    unrealized_pnl, unrealized_r) is null (never read it as 0); settle_error also covers any unexpected error computing
+    it, with r0 / shares_planned / stop_in_effect null too -- the rest of the view is still returned. line_status
+    pending with an EXIT review already saved: `reason` says the order is cancelled at the next open (nothing is
+    held). It fetches prices, so it may take a few seconds. view=thesis (step one of a review, before looking at price): {found, plan_id, view, ticker, plan
     (thesis, market_misread, catalyst, abandon_facts, hold_basis, review_dates, frozen_at), cap_date, current
     (version, hold_basis, review_dates, abandon_facts), reviews (review_id, thesis_verdict, reviewed_at_effective,
     non-price evidence)}: no report text, no entry/price_invalidation/r0/shares, no action or action_reason, no

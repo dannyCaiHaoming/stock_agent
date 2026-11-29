@@ -7,7 +7,7 @@ numbers) plus `evidence_refs` naming the source_id / accession behind them.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from product.deterministic import market_analysis, valuation
@@ -186,6 +186,43 @@ def _sma(values: list[Decimal], n: int) -> Decimal | None:
     return sum(values[-n:], Decimal(0)) / n if len(values) >= n else None
 
 
+GAP_SESSIONS, GAP_MIN_SESSIONS = 20, 10
+_CENT = Decimal("0.01")
+
+
+def _overnight_gap(prices: dict) -> dict[str, Any]:
+    """Mean and median of |open - previous close| / previous close (percent, 2 places) over the last GAP_SESSIONS
+    completed sessions of a get_price_history response, from the open and close as returned (split-adjusted like
+    every row, not dividend-adjusted; with as_of, splits after the cutoff undone -- a ratio, so the split basis does
+    not matter). An unfinished last session is left out. Fewer than GAP_MIN_SESSIONS sessions with both an open and
+    the previous close: every number is None with a note."""
+    index = prices["columns"].index
+    bars = [(r[index("date")], r[index("open")], r[index("close")])
+            for r in prices["rows"] if r[index("close")] is not None]
+    if prices.get("last_row_incomplete_session"):
+        bars = bars[:-1]
+    tail = bars[-GAP_SESSIONS - 1:]           # each of the last GAP_SESSIONS sessions with the close before it
+    gaps = [(day, abs(Decimal(o) - Decimal(prev)) / Decimal(prev) * 100)
+            for (_, _, prev), (day, o, _) in zip(tail, tail[1:]) if o is not None and Decimal(prev) > 0]
+    out: dict[str, Any] = {"sessions": len(gaps), "first_date": gaps[0][0] if gaps else None,
+                           "last_date": gaps[-1][0] if gaps else None, "mean_pct": None, "median_pct": None,
+                           "suggested_min_band_half_width_pct": None,
+                           "basis": f"last {GAP_SESSIONS} completed sessions: |open - previous close| / previous close"
+                                    " x 100, open and close as traded (not dividend-adjusted); suggested_min_band_"
+                                    "half_width_pct = 2 x mean_pct"}
+    if len(gaps) < GAP_MIN_SESSIONS:
+        out["note"] = (f"only {len(gaps)} completed sessions with an open and a previous close (need "
+                       f"{GAP_MIN_SESSIONS}): not computed")
+        return out
+    values = sorted(g for _, g in gaps)
+    mid = len(values) // 2
+    median = values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+    mean = (sum(values, Decimal(0)) / len(values)).quantize(_CENT, ROUND_HALF_UP)
+    out.update(mean_pct=format(mean, "f"), median_pct=format(median.quantize(_CENT, ROUND_HALF_UP), "f"),
+               suggested_min_band_half_width_pct=format(2 * mean, "f"))
+    return out
+
+
 def technical_stats(ticker: str, benchmark: str = "SPY", as_of: str | None = None) -> dict[str, Any]:
     end = date.fromisoformat(as_of[:10]) if as_of else None
     start = ((end or date.today()) - timedelta(days=420)).isoformat()
@@ -206,6 +243,7 @@ def technical_stats(ticker: str, benchmark: str = "SPY", as_of: str | None = Non
                                                        "price_vs_sma": format(round(last / avg - 1, 4), "f")}
     return {"ticker": security["ticker"], "benchmark": bench["ticker"], "last_date": rows[-1]["date"],
             "statistics": _tidy(stats), "moving_averages_adjusted_close": moving,
+            "overnight_gap": _overnight_gap(security),
             "provenance": {"prices": security["provenance"], "benchmark": bench["provenance"]},
             "notes": "Returns use adjusted close; volatility is annualized from daily returns."}
 

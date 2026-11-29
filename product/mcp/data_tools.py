@@ -233,18 +233,26 @@ def get_price_history(ticker: str, start: str | None = None, end: str | None = N
                           _num(adjclose[i]), _num(quote.get("volume", [None] * len(stamps))[i], 0)])
         return chart, found
 
+    # Set only when a cached response taken before the window's last close could not be downloaded again (below).
+    stale_fallback = False
     if record is not None:
         raw, retrieved_at = settings.cache().read(record), record["retrieved_at"]
         # When these bytes were last seen: a later download with identical content keeps the record's first
         # retrieval time and only notes checked_at (see SnapshotCache.store).
         observed_at = record.get("checked_at") or retrieved_at
-        result, rows = parse(raw)
-        if interval == "1d" and _session_unfinished(rows, observed_at) and parse_timestamp(_now()) >= datetime.combine(
-                date.fromisoformat(rows[-1][0]), dtime(16, 0), NEW_YORK):
-            # The cached response was taken during the session of its last row (a midday read); that session has
-            # closed since, so its low / close / volume were not final: download the window again. The new body is
-            # parsed before it is stored, so a failed or empty download never replaces the cached one; in that case
-            # the cached body is used and its last row stays flagged (last_row_incomplete_session) below.
+        try:
+            parsed = parse(raw)
+        except DataToolError:
+            parsed = None       # an unreadable body cached by older code (bodies are now parsed before they are stored)
+        # Rework 5: a response seen before 16:00 New York on the window's last day (during that session, before its
+        # open -- its row did not exist yet --, or a 1wk/1mo bar still open) can lack or misstate that day, so once
+        # that close has passed the window is downloaded again. The new body is parsed before it is stored, so a
+        # failed, invalid or empty download never replaces the cached one. A successful download is seen after the
+        # close, so each key is downloaded again at most once.
+        window_close = datetime.combine(last_day, dtime(16, 0), NEW_YORK)
+        stale = parsed is not None and parse_timestamp(observed_at) < window_close <= parse_timestamp(_now())
+        fresh = None
+        if stale or parsed is None:
             try:
                 body, at = download()
                 fresh = parse(body)
@@ -252,17 +260,22 @@ def get_price_history(ticker: str, start: str | None = None, end: str | None = N
                     raise DataToolError("NO_PRICE_ROWS")
             except (DataToolError, OSError, ValueError):
                 # network errors (curl_cffi ConnectionError / Timeout are OSError) fall back to the cached body too
-                pass
-            else:
-                # like a fresh download: retrieved_at is this download (an unchanged body keeps its old cache record)
-                record = settings.cache().store(key, body, retrieved_at=at)
-                raw, retrieved_at, observed_at = body, at, at
-                result, rows = fresh
+                fresh = None
+        if fresh is not None:
+            # like a fresh download: retrieved_at is this download (an unchanged body keeps its old cache record)
+            record = settings.cache().store(key, body, retrieved_at=at)
+            raw, retrieved_at, observed_at = body, at, at
+            result, rows = fresh
+        elif parsed is None:
+            raise DataToolError("YAHOO_CHART_INVALID")
+        else:
+            result, rows = parsed
+            stale_fallback = stale
     else:
         raw, retrieved_at = download()
+        result, rows = parse(raw)       # an invalid body raises here, before it could be cached
         record = settings.cache().store(key, raw, retrieved_at=retrieved_at)
         observed_at = retrieved_at
-        result, rows = parse(raw)
     meta = result.get("meta", {})
     if not rows:
         raise DataToolError("NO_PRICE_ROWS")
@@ -283,6 +296,15 @@ def get_price_history(ticker: str, start: str | None = None, end: str | None = N
     # The last row is unfinished when its response was taken before that session's 16:00 close, with or without
     # as_of (a cached midday response that could not be downloaded again stays flagged instead of reading as final).
     incomplete = interval == "1d" and _session_unfinished(rows, observed_at)
+    # A cached response taken before the last day's close that could not be downloaded again: when its last row is
+    # that day the row is unfinished; otherwise that day's session is missing (a pre-open read, or a 1wk/1mo bar that
+    # does not include it yet) -- last_session_missing, present only when true.
+    missing = False
+    if stale_fallback:
+        if interval == "1d" and rows[-1][0] == last_day.isoformat():
+            incomplete = True
+        else:
+            missing = True
     events = result.get("events", {})
     dividends = sorted(([datetime.fromtimestamp(int(k), NEW_YORK).date().isoformat(), _num(v.get("amount"))]
                         for k, v in events.get("dividends", {}).items()), key=lambda x: x[0])
@@ -302,6 +324,11 @@ def get_price_history(ticker: str, start: str | None = None, end: str | None = N
                                 + (" With as_of, prices are as they traded at that time: splits after the cutoff are"
                                    " undone." if as_of is not None else "")},
     }
+    if missing:
+        out["last_session_missing"] = True
+        out["provenance"]["notes"] += (f" WARNING: the cached response was taken before the {last_day.isoformat()}"
+                                       " close and could not be downloaded again; that day's session may be missing"
+                                       " from the rows.")
     if unparsed_splits:
         # Only present when > 0 (only with as_of): the number of splits after the cutoff, already baked into the
         # response, whose ratio could not be read. They were NOT undone, so every row is on an unknown per-share basis
