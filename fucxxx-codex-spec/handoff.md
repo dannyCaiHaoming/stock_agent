@@ -35,7 +35,7 @@
 ## 待处理
 - 12-04 之后：对 NVDA 重跑 `scripts/dev-research.sh <codex|claude> NVDA --tag L1-live-plan --plan "…"`（Codex 额度未恢复时用 claude），先查 Q3 10-Q 是否已交（NT 10-Q 则 12-09）；形成计划后请用户复述失效条件。
 - 等待用户：在 Codex App 中停用 automation `stock-agent-2`。
-- 2026-11-30 生命周期历史回放第一批（12 个，`evals/replay/lifecycle-2026h2/`）：Q2 亏损截在约 1R（来自初始失效价）、Q3 无法判断、Q4 无结论；据此修复产品运行带开发上下文与等待无法跟进两处。是否跑第二批（9 个）由用户决定；修复后的结果不与第一批合并。
+- 2026-11-30 生命周期历史回放第一批（12 个，`evals/replay/lifecycle-2026h2/`）：Q2 亏损截在约 1R（来自初始失效价）、Q3 无法判断、Q4 无结论；据此修复产品运行带开发上下文与等待无法跟进两处。第二批（9 个，修复后版本）已跑：等待重看与上下文隔离通过；冻结 8/9，照计划 −0.94R、持有 −14.91R、简单退出 −2.10R，复核首次产生差异（+1.16R）；Q4 两批方向都偏负、仍无结论。三个候选改动（区间上限风险不超过 R0、保护浮盈的失效位不低于成本、逢低买入类论点）留给 L2，见 results-batch2.md。
 - 已核实的事实（2026-11-28）：
   - SEC“缓存陈旧”是显示问题：UNH submissions 的 `.checked` 为 2026-11-21T16:05Z，内容未变所以 `retrieved_at` 停在 11-13；`list_filings` 未输出 `checked_at`。
   - 唯一真实账本记录 UNH 的 `model` 为模型自报的 `gpt-6`，`code_version.dirty=true`。
