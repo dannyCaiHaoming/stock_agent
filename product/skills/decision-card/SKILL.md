@@ -1,6 +1,6 @@
 ---
 name: decision-card
-description: 单股决策卡（轻量，默认）：用户给出股票与持仓状态（“我持有/未持有 TICKER，该怎么办”“TICKER 要不要减仓/买入”），按事件组固定主窗口，给出明确动作、相对板块与绝对收益两栏数字、消息归因、上次决策对照与复核条件，并用 save_trade_decision 保存 decision/v2 记录。不启动子 Agent。用户明确要求“完整研究”时改用 stock-research 的完整流程。
+description: 单股决策卡（轻量）：用户已持有一只股票、但没有 trade-plan 计划时（“我持有 TICKER，该怎么办”“TICKER 要不要减仓/卖”），按事件组固定主窗口，给出明确动作、相对板块与绝对收益两栏数字、消息归因、上次决策对照与复核条件，并用 save_trade_decision 保存 decision/v2 记录。不启动子 Agent。用户明确要求“完整研究”时改用 stock-research 的完整流程。
 ---
 
 # 单股决策卡
