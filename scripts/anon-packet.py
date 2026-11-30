@@ -54,6 +54,21 @@ def pct(x: float | None, places: int = 1) -> str:
     return "—" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x * 100:+.{places}f}%"
 
 
+COARSE = False  # --coarse：数字改成区间，去掉板块与大盘的逐日走势、分业务分地区结构（第 0 步发现精确数字是主要指纹）
+
+
+def band(x: float | None, step: int) -> str:
+    if x is None or (isinstance(x, float) and math.isnan(x)):
+        return "—"
+    lo = math.floor(x * 100 / step) * step
+    return f"{lo:+d}% 至 {lo + step:+d}%"
+
+
+def fig(x: float | None, step: int) -> str:
+    """精细模式给一位小数的百分比，粗化模式给 step 个百分点一档。"""
+    return band(x, step) if COARSE else pct(x)
+
+
 def rows_through(ticker: str, day: str, calendar_days: int = 560) -> list[dict]:
     start = (date.fromisoformat(day) - timedelta(days=calendar_days)).isoformat()
     res = data_tools.get_price_history(ticker, start=start, end=day, as_of=day, max_rows=800)
@@ -91,7 +106,7 @@ def price_section(stock: list[dict], sector: list[dict], market: list[dict]) -> 
     vratio = lambda i: stock[i]["v"] / (sum(r["v"] for r in stock[i - 50:i]) / 50) if i >= 50 and any(r["v"] for r in stock[i - 50:i]) else None  # noqa: E731
     lines = ["## 价格摘要", "", "| 区间 | 本股 | 所属板块 | 大盘 |", "|---|---|---|---|"]
     for k in (5, 20, 60, 250):
-        lines.append(f"| 近 {k} 个交易日 | {pct(ret(stock, k))} | {pct(ret(sector, k))} | {pct(ret(market, k))} |")
+        lines.append(f"| 近 {k} 个交易日 | {pct(ret(stock, k))} | {fig(ret(sector, k), 5)} | {fig(ret(market, k), 5)} |")
     m50, m200 = ma(50), ma(200)
     v_t = vratio(len(stock) - 1)
     lines += ["",
@@ -100,22 +115,24 @@ def price_section(stock: list[dict], sector: list[dict], market: list[dict]) -> 
               f"- 相对 50 日均线：{pct(closes[-1] / m50 - 1) if m50 else '—'}；相对 200 日均线：{pct(closes[-1] / m200 - 1) if m200 else '—'}",
               f"- T 日成交量 / 前 50 日均量：{'—' if v_t is None else f'{v_t:.1f}'}",
               f"- 可用历史：{n + 1} 个交易日（不足 251 表示上市不满一年）", ""]
-    lines += [f"## 最近 60 个交易日（日线；T−{n} 收盘 = 100）", "",
-              "| 日 | 开 | 高 | 低 | 收 | 量比 | 板块 | 大盘 |", "|---|---|---|---|---|---|---|---|"]
+    cols = "| 日 | 开 | 高 | 低 | 收 | 量比 |" if COARSE else "| 日 | 开 | 高 | 低 | 收 | 量比 | 板块 | 大盘 |"
+    lines += [f"## 最近 60 个交易日（日线；T−{n} 收盘 = 100）", "", cols, "|---" * (cols.count("|") - 1) + "|"]
     start = len(stock) - min(60, len(window))
     for i in range(start, len(stock)):
         r, k = stock[i], len(stock) - 1 - i
         vr = vratio(i)
         s = f"{sec[r['date']] / sbase * 100:.1f}" if sbase and r["date"] in sec else "—"
         m = f"{mkt[r['date']] / mbase * 100:.1f}" if mbase and r["date"] in mkt else "—"
+        tail = "" if COARSE else f" {s} | {m} |"
         lines.append(f"| T−{k} | {idx(r['o'])} | {idx(r['h'])} | {idx(r['l'])} | {idx(r['c'])} | "
-                     f"{'—' if vr is None else f'{vr:.1f}'} | {s} | {m} |")
-    lines += ["", "## 更早的走势（每 5 个交易日一行）", "", "| 日 | 收 | 板块 | 大盘 |", "|---|---|---|---|"]
-    for i in range(0, max(0, len(window) - 60), 5):
+                     f"{'—' if vr is None else f'{vr:.1f}'} |{tail}")
+    head = "| 日 | 收 |\n|---|---|" if COARSE else "| 日 | 收 | 板块 | 大盘 |\n|---|---|---|---|"
+    lines += ["", "## 更早的走势（每 5 个交易日一行）", "", head]
+    for i in range(max(0, len(window) - 121) if COARSE else 0, max(0, len(window) - 60), 5):
         r, k = window[i], n - i
         s = f"{sec[r['date']] / sbase * 100:.1f}" if sbase and r["date"] in sec else "—"
         m = f"{mkt[r['date']] / mbase * 100:.1f}" if mbase and r["date"] in mkt else "—"
-        lines.append(f"| T−{k} | {idx(r['c'])} | {s} | {m} |")
+        lines.append(f"| T−{k} | {idx(r['c'])} |" if COARSE else f"| T−{k} | {idx(r['c'])} | {s} | {m} |")
     return "\n".join(lines), {"base_date": window[0]["date"], "base_close": base}
 
 
@@ -130,7 +147,7 @@ def market_section(day: str) -> str:
         scale = 10 if b > 20 else 100  # 旧数据 ^TNX 以 10 倍报价
         chg = (b - a) * scale
     lines = ["## 市场环境", "", f"- 波动率指数（VIX）档位：{band or '—'}",
-             f"- 10 年期国债收益率近 60 个交易日变化：{'—' if chg is None else f'{chg:+.0f} 个基点'}", ""]
+             f"- 10 年期国债收益率近 60 个交易日变化：{'—' if chg is None else f'约 {round(chg / 25) * 25:+.0f} 个基点' if COARSE else f'{chg:+.0f} 个基点'}", ""]
     return "\n".join(lines)
 
 
@@ -154,12 +171,12 @@ def fundamentals_section(ticker: str, day: str, raw_close: float) -> tuple[str, 
         gp = num("gross_profit", i)
         if gp is None and rev is not None and num("cost_of_revenue", i) is not None:
             gp = rev - num("cost_of_revenue", i)
-        cell = lambda v: pct(v / rev) if v is not None and rev else "—"  # noqa: E731
+        cell = lambda v, step=10: fig(v / rev, step) if v is not None and rev else "—"  # noqa: E731
         ocf, capex = num("operating_cash_flow", i), num("capex", i)
         fcf = ocf - capex if ocf is not None and capex is not None else None
-        lines.append(f"| Q{"" if i == n - 1 else "−"}{n - 1 - i if i < n - 1 else 0} | {pct(rev / prev - 1) if rev and prev else '—'} | {cell(gp)} | "
+        lines.append(f"| Q{"" if i == n - 1 else "−"}{n - 1 - i if i < n - 1 else 0} | {fig(rev / prev - 1, 5) if rev and prev else '—'} | {cell(gp)} | "
                      f"{cell(num('operating_income', i))} | {cell(num('net_income', i))} | {cell(fcf)} | "
-                     f"{cell(num('research_and_development', i))} |")
+                     f"{cell(num('research_and_development', i), 5)} |")
     ttm = {k: (float(v) if v not in (None, "") else None) for k, v in (f.get("ttm") or {}).get("values", {}).items()}
     shares = next((num("shares_outstanding", i) for i in range(n - 1, -1, -1) if num("shares_outstanding", i)), None)
     shares = shares or next((num("diluted_shares_weighted", i) for i in range(n - 1, -1, -1) if num("diluted_shares_weighted", i)), None)
@@ -172,14 +189,16 @@ def fundamentals_section(ticker: str, day: str, raw_close: float) -> tuple[str, 
     if cap:
         rev_t, ni_t = ttm.get("revenue"), ttm.get("net_income")
         fcf_t = (ttm["operating_cash_flow"] - ttm["capex"]) if ttm.get("operating_cash_flow") is not None and ttm.get("capex") is not None else None
-        lines += [f"- 市值 / 近四季收入：{cap / rev_t:.1f} 倍" if rev_t else "- 市值 / 近四季收入：—",
-                  f"- 市值 / 近四季净利润：{cap / ni_t:.0f} 倍" if ni_t and ni_t > 0 else "- 市值 / 近四季净利润：亏损或缺",
-                  f"- 近四季自由现金流 / 市值：{pct(fcf_t / cap)}" if fcf_t is not None else "- 近四季自由现金流 / 市值：—",
-                  f"- （现金 + 短期投资 − 有息负债）/ 市值：{pct((cash - debt) / cap)}"]
+        ps = lambda x: (("<1" if x < 1 else "1–2" if x < 2 else "2–4" if x < 4 else "4–8" if x < 8 else ">8") if COARSE else f"{x:.1f}")  # noqa: E731
+        pe = lambda x: (("<10" if x < 10 else "10–20" if x < 20 else "20–35" if x < 35 else ">35") if COARSE else f"{x:.0f}")  # noqa: E731
+        lines += [f"- 市值 / 近四季收入：{ps(cap / rev_t)} 倍" if rev_t else "- 市值 / 近四季收入：—",
+                  f"- 市值 / 近四季净利润：{pe(cap / ni_t)} 倍" if ni_t and ni_t > 0 else "- 市值 / 近四季净利润：亏损或缺",
+                  f"- 近四季自由现金流 / 市值：{fig(fcf_t / cap, 2)}" if fcf_t is not None else "- 近四季自由现金流 / 市值：—",
+                  f"- （现金 + 短期投资 − 有息负债）/ 市值：{fig((cash - debt) / cap, 10)}"]
     sh_now = num("diluted_shares_weighted", n - 1)
     sh_prev = num("diluted_shares_weighted", n - 5) if n >= 5 else None
     if sh_now and sh_prev:
-        lines.append(f"- 稀释股本同比：{pct(sh_now / sh_prev - 1)}")
+        lines.append(f"- 稀释股本同比：{fig(sh_now / sh_prev - 1, 2)}")
     return "\n".join(lines) + "\n", {"company": f.get("company"), "market_cap": cap}
 
 
@@ -214,8 +233,19 @@ EXTRACT_PROMPT = """下面是一家美国上市公司的季度业绩公告。请
 """
 
 
+COARSE_RULES = """
+粗化要求（同样必须遵守）：
+8. 只写公司整体，不按业务线、产品线或地区拆分，不写各部分的增速或占比。
+9. 一次性项目只写有无、对利润的方向（增加/减少）和大小（小/中/大），不写是什么事。
+10. 股东回报只写有无回购、有无分红及方向（增加/持平/减少），不写增幅。
+11. drivers 与 headwinds 各不超过 3 条，每条不超过 30 个字，不写数字。
+12. 不出现任何能看出细分行业的名词（例如票房、影厅、管道、油气、门店、车辆、药品、芯片、租户、保费、客流），只用“核心业务量”“价格”“需求”“客户”“服务收入”等通用词；不提具体的事故、诉讼、监管事件，只写“一项历史负债”“一项法律事项”。
+"""
+
+
 def extract(text: str, model: str) -> dict:
-    cmd = ["claude", "-p", EXTRACT_PROMPT + text[:40000], "--model", model, "--tools", "", "--strict-mcp-config",
+    prompt = EXTRACT_PROMPT.replace("公告原文：\n", (COARSE_RULES if COARSE else "") + "公告原文：\n")
+    cmd = ["claude", "-p", prompt + text[:40000], "--model", model, "--tools", "", "--strict-mcp-config",
            "--settings", ISOLATION, "--output-format", "json", "--json-schema", json.dumps(EXTRACT_SCHEMA)]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=REPO)
     if out.returncode != 0:
@@ -228,14 +258,24 @@ def extract(text: str, model: str) -> dict:
     return {"fields": data, "model": model, "cost_usd": res.get("total_cost_usd")}
 
 
-def earnings_section(ticker: str, day: str, accession: str, use_llm: bool) -> tuple[str, dict]:
+def earnings_section(ticker: str, day: str, accession: str, use_llm: bool, stock: list[dict],
+                     sector: list[dict]) -> tuple[str, dict]:
     pead = next((json.loads(l) for l in open(REPO / ".local/cache/derived/signals/events-pead-v2.jsonl")
                  if f'"{accession}"' in l), None)
+    if pead is None and len(stock) > 62:
+        # 股票池外的股票：按同一口径现算（反应 = 决策日前一交易日收盘到决策日收盘，相对板块）
+        sec = {r["date"]: r["c"] for r in sector}
+        p, d0, p60 = stock[-2], stock[-1], stock[-62]
+        if all(x["date"] in sec for x in (p, d0, p60)):
+            avg = sum(r["v"] for r in stock[-52:-2]) / 50 or None
+            pead = {"reaction": d0["c"] / p["c"] - sec[d0["date"]] / sec[p["date"]],
+                    "volume_ratio": d0["v"] / avg if avg else float("nan"),
+                    "pre_run_60": p["c"] / p60["c"] - sec[p["date"]] / sec[p60["date"]], "computed": True}
     lines = ["## 本次财报", ""]
     if pead:
-        lines += [f"- 公告后第一个交易日相对所属板块的涨跌：{pct(pead['reaction'])}",
-                  f"- 当日成交量 / 平时：{pead['volume_ratio']:.1f} 倍",
-                  f"- 公告前 60 个交易日的涨跌：{pct(pead['pre_run_60'])}"]
+        lines += [f"- 公告后第一个交易日相对所属板块的涨跌：{pct(pead['reaction'], 0 if COARSE else 1)}",
+                  f"- 当日成交量 / 平时：{pead['volume_ratio']:.0f} 倍" if COARSE else f"- 当日成交量 / 平时：{pead['volume_ratio']:.1f} 倍",
+                  f"- 公告前 60 个交易日相对板块的涨跌：{fig(pead['pre_run_60'], 5)}"]
     info: dict = {"pead": pead}
     if not use_llm:
         return "\n".join(lines) + "\n", info
@@ -251,11 +291,16 @@ def earnings_section(ticker: str, day: str, accession: str, use_llm: bool) -> tu
     info["source_document"] = ex[2]
     info["source_text"] = body
     f = got["fields"]
-    num = lambda k, label: f"- {label}：{f[k]:+.1f}%" if isinstance(f.get(k), (int, float)) else f"- {label}：公告未给"  # noqa: E731
+    def num(k: str, label: str, step: int, signed: bool = True) -> str:
+        v = f.get(k)
+        if not isinstance(v, (int, float)):
+            return f"- {label}：公告未给"
+        if COARSE:
+            return f"- {label}：{band(v / 100, step)}"
+        return f"- {label}：{v:+.1f}%" if signed else f"- {label}：{v:.1f}%"
     lines += ["", "公告要点（自动提取并去除专有名词）：",
-              num("revenue_yoy_pct", "收入同比"), num("eps_yoy_pct", "每股收益同比"),
-              f"- 毛利率：{f['gross_margin_pct']:.1f}%" if isinstance(f.get("gross_margin_pct"), (int, float)) else "- 毛利率：公告未给",
-              f"- 营业利润率：{f['operating_margin_pct']:.1f}%" if isinstance(f.get("operating_margin_pct"), (int, float)) else "- 营业利润率：公告未给",
+              num("revenue_yoy_pct", "收入同比", 5), num("eps_yoy_pct", "每股收益同比", 10),
+              num("gross_margin_pct", "毛利率", 10, False), num("operating_margin_pct", "营业利润率", 10, False),
               f"- 与预期或原指引相比：{f.get('vs_expectations') or '未提'}",
               f"- 指引：{f.get('guidance') or '未给'}",
               f"- 主要驱动：{'；'.join(f.get('drivers') or []) or '—'}",
@@ -283,8 +328,8 @@ def leak_check(packet: str, ticker: str, company: str | None, source_text: str |
 
 
 def build(ticker: str, day: str, node: str, packet_id: str, accession: str | None, detail: dict | None,
-          use_llm: bool) -> tuple[str, dict]:
-    bench = json.load(open(META))["benchmarks"].get(ticker, "SPY")
+          use_llm: bool, benchmark: str | None = None) -> tuple[str, dict]:
+    bench = benchmark or json.load(open(META))["benchmarks"].get(ticker, "SPY")
     stock = rows_through(ticker, day)
     if not stock or stock[-1]["date"] != day:
         raise SystemExit(f"NO_PRICE_ON_NODE_DAY: {ticker} {day}")
@@ -304,9 +349,9 @@ def build(ticker: str, day: str, node: str, packet_id: str, accession: str | Non
         head.append(f"- 整理区：{lo:.1f} – {hi:.1f}（宽度约 {detail.get('width_in_daily_vol', 0):.1f} 个日波动）")
     head += [f"- 行业大类：{SECTOR.get(bench, '—')}", ""]
     parts = ["\n".join(head), price_md, "", fund_md]
-    info: dict = {"ticker": ticker, "date": day, "node": node, "benchmark": bench, **pinfo, **finfo}
+    info: dict = {"ticker": ticker, "date": day, "node": node, "benchmark": bench, "coarse": COARSE, **pinfo, **finfo}
     if node == "earnings":
-        e_md, einfo = earnings_section(ticker, day, accession, use_llm)
+        e_md, einfo = earnings_section(ticker, day, accession, use_llm, stock, sector)
         parts.append(e_md)
         info.update(einfo)
     parts.append(market_section(day))
@@ -325,11 +370,15 @@ def main() -> None:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--id", required=True)
     ap.add_argument("--no-llm", action="store_true")
+    ap.add_argument("--coarse", action="store_true")
+    ap.add_argument("--benchmark", help="板块 ETF；默认取 signals/meta.json 的映射")
     a = ap.parse_args()
+    global COARSE
+    COARSE = a.coarse
     if a.node == "earnings" and not a.accession:
         raise SystemExit("--accession required for earnings")
     packet, info = build(a.ticker.upper(), a.date, a.node, a.id, a.accession,
-                         json.loads(a.detail) if a.detail else None, not a.no_llm)
+                         json.loads(a.detail) if a.detail else None, not a.no_llm, a.benchmark)
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / f"{a.id}.md").write_text(packet)
     (a.out / f"{a.id}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1, default=str))
