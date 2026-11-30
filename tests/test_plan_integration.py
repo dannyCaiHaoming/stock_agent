@@ -127,7 +127,7 @@ class Base(unittest.TestCase):
 
     def chain(self):
         """candidate(wait), candidate(not_formed), plan 1 -> EXIT review -> plan 2 on the same ticker (all replays)."""
-        server.save_plan_candidate("AMD", "wait", "等财报日期确认。", replay_as_of="2026-03-02")
+        server.save_plan_candidate("AMD", "wait", "等财报日期确认。", replay_as_of="2026-03-02", recheck_on="2026-03-09")
         server.save_plan_candidate("TSLA", "not_formed", "没有可核实的放弃理由。", replay_as_of="2026-03-02")
         first = server.save_trade_plan(**server_args())
         with self.assertRaises(ToolError) as caught:  # still in progress
@@ -370,7 +370,7 @@ class ScoreReworkCase(Base):
                                  replay_as_of="2026-03-04")                                # effective 03-04 23:59:59
         review = server.save_plan_review(**review_args(saved["plan_id"], replay_as_of="2026-03-06"))
         later = server.save_trade_plan(**server_args(ticker="AAPL", replay_as_of="2026-03-12", review_dates=["2026-03-25"]))
-        server.save_plan_candidate("TSLA", "wait", "等待。", replay_as_of="2026-03-09")
+        server.save_plan_candidate("TSLA", "wait", "等待。", replay_as_of="2026-03-09", recheck_on="2026-03-16")
         early, _, _ = self.score("2026-03-03")
         self.assertIn(saved["plan_id"], early)
         for future in (review["review_id"], later["plan_id"], "v2 = 91", "AAPL", "TSLA"):

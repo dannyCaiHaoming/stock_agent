@@ -116,7 +116,9 @@ PY
   # (moomoo only returns current data).
   bash_tools=("Bash(curl -sG 'https://ai-news-search.moomoo.com/*)" "Bash(.venv/bin/python -I product/skills/moomoo-*)")
   [ -z "$as_of" ] || bash_tools=()
-  claude -p "$prompt" --model "$model" --permission-mode dontAsk \
+  # 产品运行不带开发上下文：不加载 CLAUDE.md/AGENTS.md（开发规则与研究结论）和本项目的自动记忆；项目 Skills 照常可用。
+  isolation='{"autoMemoryEnabled":false,"claudeMdExcludes":["**/CLAUDE.md","**/AGENTS.md","**/CLAUDE.local.md"]}'
+  claude -p "$prompt" --model "$model" --permission-mode dontAsk --settings "$isolation" \
     --mcp-config "$run_dir/mcp.json" --strict-mcp-config \
     --allowedTools "Skill" "Read" "Glob" "Grep" "ToolSearch" "mcp__stock-data__*" "Agent" "Task" ${bash_tools[@]+"${bash_tools[@]}"} \
     --disallowedTools "Bash(curl * -o *)" "Bash(curl * --output *)" \
@@ -129,8 +131,9 @@ else
   replay_args=()
   [ -z "$as_of" ] || replay_args=(-c "mcp_servers.stock_data.env.STOCK_AGENT_REPLAY_AS_OF=\"$as_of\"" -c sandbox_workspace_write.network_access=false)
   [ -z "$moment" ] && [ -z "$decision" ] && [ -z "$plan" ] && [ -z "$review" ] || replay_args+=(-c 'web_search="live"')
+  # project_doc_max_bytes=0：不加载 AGENTS.md（开发规则与研究结论不进入产品运行）。
   codex exec --skip-git-repo-check -s workspace-write -m "$model" \
-    -c memories.use_memories=false -c memories.generate_memories=false \
+    -c memories.use_memories=false -c memories.generate_memories=false -c project_doc_max_bytes=0 \
     -c "mcp_servers.stock_data.env.STOCK_AGENT_DATA_DIR=\"$run_dir\"" -c "mcp_servers.stock_data.env.STOCK_AGENT_RUN_MODEL=\"$model\"" ${replay_args[@]+"${replay_args[@]}"} \
     "$prompt" < /dev/null > "$run_dir/transcript.log" 2>&1 || status=$?
 fi

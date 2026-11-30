@@ -1140,7 +1140,8 @@ class ConcurrencyTests(LedgerCase):
 
 class CandidateTests(LedgerCase):
     def test_wait_and_not_formed_are_recorded(self):
-        out = plan_ledger.save_plan_candidate("nvda", "wait", "财报还没出，等事实", host="codex", model="m")
+        out = plan_ledger.save_plan_candidate("nvda", "wait", "财报还没出，等事实", host="codex", model="m",
+                                              recheck_on=_live_day(10))
         self.assertTrue(out["saved"])
         plan_ledger.save_plan_candidate("AMD", "not_formed", "找不到可核实的放弃事实", replay_as_of="2026-03-02")
         wait, nf = self.rows("candidate")
@@ -1156,8 +1157,34 @@ class CandidateTests(LedgerCase):
         self.refuse("TICKER_INVALID", plan_ledger.save_plan_candidate, "no way", "wait", "x")
         self.refuse("REPLAY_AS_OF_INVALID", plan_ledger.save_plan_candidate, "NVDA", "wait", "x", replay_as_of="2999-01-01")
 
+    def test_wait_needs_a_recheck_day(self):
+        self.refuse("RECHECK_ON_REQUIRED", plan_ledger.save_plan_candidate, "NVDA", "wait", "x", replay_as_of="2026-03-02")
+        self.refuse("RECHECK_ON_INVALID", plan_ledger.save_plan_candidate, "NVDA", "wait", "x",
+                    replay_as_of="2026-03-02", recheck_on="2026-03-02")
+        self.refuse("RECHECK_ON_INVALID", plan_ledger.save_plan_candidate, "NVDA", "wait", "x",
+                    replay_as_of="2026-03-02", recheck_on="2026-08-01")
+        self.refuse("RECHECK_ON_NOT_ALLOWED", plan_ledger.save_plan_candidate, "NVDA", "not_formed", "x",
+                    replay_as_of="2026-03-02", recheck_on="2026-03-10")
+        out = plan_ledger.save_plan_candidate("NVDA", "wait", "x", replay_as_of="2026-03-02", recheck_on="2026-03-10")
+        self.assertEqual((out["recheck_on"], self.rows("candidate")[0]["recheck_on"]), ("2026-03-10", "2026-03-10"))
+
+    def test_open_waits_are_listed_until_a_later_outcome(self):
+        plan_ledger.save_plan_candidate("NVDA", "wait", "等 10-Q", replay_as_of="2026-03-02", recheck_on="2026-03-10")
+        plan_ledger.save_plan_candidate("AMD", "wait", "等投资者日", replay_as_of="2026-03-02", recheck_on="2026-03-20")
+        plan_ledger.save_plan_candidate("AMD", "not_formed", "投资者日没有新指引", replay_as_of="2026-03-11")
+        plan_ledger.save_plan_candidate("MU", "wait", "未来的等待", replay_as_of="2026-03-13", recheck_on="2026-03-20")
+        with mock.patch.dict(os.environ, {"STOCK_AGENT_REPLAY_AS_OF": "2026-03-12"}):
+            waiting = plan_ledger.list_trade_plans()["waiting"]
+            self.assertEqual([(w["ticker"], w["recheck_on"], w["recheck_due"]) for w in waiting],
+                             [("NVDA", "2026-03-10", True)])          # AMD closed by not_formed; MU after cutoff
+            self.assertEqual(plan_ledger.list_trade_plans("AMD")["waiting"], [])
+        with mock.patch.dict(os.environ, {"STOCK_AGENT_REPLAY_AS_OF": "2026-03-05"}):
+            self.assertEqual([(w["ticker"], w["recheck_due"]) for w in plan_ledger.list_trade_plans()["waiting"]],
+                             [("NVDA", False), ("AMD", False)])
+        self.assertEqual(plan_ledger.list_trade_plans()["waiting"], [])  # live session sees no replay waits
+
     def test_candidate_does_not_count_as_active_plan(self):
-        plan_ledger.save_plan_candidate("NVDA", "wait", "等财报")
+        plan_ledger.save_plan_candidate("NVDA", "wait", "等财报", recheck_on=_live_day(10))
         self.save(replay_as_of=None)  # still allowed
 
 
@@ -1219,3 +1246,7 @@ class SizeTests(LedgerCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _live_day(days: int) -> str:
+    return (datetime.now(plan_ledger.NY).date() + timedelta(days=days)).isoformat()

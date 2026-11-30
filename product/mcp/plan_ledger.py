@@ -415,20 +415,34 @@ def size_trade_plan(entry_ref: float, price_invalidation: float, risk_budget: fl
 
 
 def save_plan_candidate(ticker: str, outcome: str, reason: str, replay_as_of: str | None = None,
-                        host: str | None = None, model: str | None = None) -> dict[str, Any]:
-    """Record an opportunity that did not become a plan (outcome wait / not_formed) so the funnel stays complete."""
+                        host: str | None = None, model: str | None = None,
+                        recheck_on: str | None = None) -> dict[str, Any]:
+    """Record an opportunity that did not become a plan (outcome wait / not_formed) so the funnel stays complete.
+    A wait must name the day it is looked at again (recheck_on, after the decision day, within MAX_HORIZON_DAYS)."""
     ticker = _ticker(ticker)
     if outcome not in CANDIDATE_OUTCOMES:
         raise DecisionLogError(f"OUTCOME_INVALID: one of {CANDIDATE_OUTCOMES} (a plan is recorded by save_trade_plan)")
     reason = _text("reason", reason)
     created_at, effective = _decision_times(replay_as_of)
+    today = effective.astimezone(NY).date()
+    if outcome == "wait":
+        if recheck_on is None:
+            raise DecisionLogError("RECHECK_ON_REQUIRED: a wait needs recheck_on (YYYY-MM-DD), the day to look again")
+        recheck_on = _iso_date("recheck_on", recheck_on)
+        day = date.fromisoformat(recheck_on)
+        if not today < day <= today + timedelta(days=MAX_HORIZON_DAYS):
+            raise DecisionLogError(f"RECHECK_ON_INVALID: {recheck_on} must be after {today.isoformat()} and within "
+                                   f"{MAX_HORIZON_DAYS} days")
+    elif recheck_on is not None:
+        raise DecisionLogError("RECHECK_ON_NOT_ALLOWED: only a wait has recheck_on")
     record = {"kind": "candidate", "ticker": ticker, "outcome": outcome, "reason": reason, "plan_id": None,
+              "recheck_on": recheck_on,
               "created_at": iso_utc(created_at), "created_at_effective": iso_utc(effective),
               "replay": effective != created_at, "host": _opt_text(host), "model": _opt_text(model),
               "model_recorded": _model_recorded(model), "code_version": _code_version()}
     record["candidate_id"] = _hash_id(record)
     _append(record)
-    return {"saved": True, "candidate_id": record["candidate_id"], "outcome": outcome,
+    return {"saved": True, "candidate_id": record["candidate_id"], "outcome": outcome, "recheck_on": recheck_on,
             "created_at": record["created_at"], "created_at_effective": record["created_at_effective"],
             "replay": record["replay"], "plan_log": str(_log_path())}
 
@@ -809,4 +823,23 @@ def list_trade_plans(ticker: str | None = None, active_only: bool = True) -> dic
                                        "reviewed_at_effective": last["reviewed_at_effective"]} if last else None),
                       "choices": [c["choice"] for c in bundle["choices"]], "active": active,
                       "active_reason": reason, "report_path": plan.get("report_path")})
-    return {"plans": plans, "count": len(plans), "active_count": active_count, "active_max": MAX_ACTIVE}
+    return {"plans": plans, "count": len(plans), "active_count": active_count, "active_max": MAX_ACTIVE,
+            "waiting": _waiting(wanted, replay_session, today, cutoff)}
+
+
+def _waiting(wanted: str | None, replay_session: bool, today: date, cutoff: datetime) -> list[dict[str, Any]]:
+    """Open waits: per ticker, the latest opportunity record visible at the cutoff is a wait (a later plan or
+    not_formed for the same ticker closes it)."""
+    latest: dict[str, dict[str, Any]] = {}
+    for row in _read_rows():
+        if row.get("kind") != "candidate" or bool(row.get("replay")) != replay_session:
+            continue
+        if _dt(row["created_at_effective"]) > cutoff or (wanted and row["ticker"] != wanted):
+            continue
+        if row["ticker"] not in latest or _dt(row["created_at_effective"]) >= _dt(latest[row["ticker"]]["created_at_effective"]):
+            latest[row["ticker"]] = row
+    out = [{"candidate_id": r["candidate_id"], "ticker": r["ticker"], "reason": r["reason"],
+            "recheck_on": r.get("recheck_on"), "created_at_effective": r["created_at_effective"],
+            "recheck_due": bool(r.get("recheck_on")) and date.fromisoformat(r["recheck_on"]) <= today}
+           for r in latest.values() if r["outcome"] == "wait"]
+    return sorted(out, key=lambda w: (w["recheck_on"] or "9999-12-31", w["ticker"]))
