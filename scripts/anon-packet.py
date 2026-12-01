@@ -42,7 +42,29 @@ NODE = {"earnings": "财报公布后第一个交易日（收盘后判断）",
         "platform_breakout": "突破平台：收盘站上近期整理区上沿",
         "platform_breakout_new_high": "突破平台并创一年新高",
         "platform_breakdown": "跌破平台：收盘跌破近期整理区下沿",
-        "platform_breakdown_new_low": "跌破平台并创一年新低"}
+        "platform_breakdown_new_low": "跌破平台并创一年新低",
+        "failed_breakdown": "跌破后收回：跌破平台后 10 个交易日内收盘回到平台中位之上"}
+ITEMS_8K = {"1.01": "重大协议", "1.02": "终止重大协议", "1.05": "网络安全事件", "2.01": "收购或处置资产", "2.02": "业绩",
+            "2.03": "新增债务", "2.05": "重组或退出成本", "2.06": "资产减值", "3.01": "退市或不合规通知", "3.02": "未注册增发",
+            "4.01": "更换审计师", "4.02": "以往报表不可依赖", "5.02": "董事或高管变动", "5.03": "章程变更", "5.07": "股东投票结果",
+            "7.01": "公平披露（如投资者材料）", "8.01": "其他事项", "9.01": "附件"}
+
+
+def filings_section(ticker: str, day: str) -> str:
+    try:
+        rows = data_tools.list_filings(ticker, forms=["8-K", "8-K/A"], limit=40, as_of=day)["rows"]
+    except Exception as exc:  # noqa: BLE001
+        return f"## 近期 8-K\n\n- 取不到（{type(exc).__name__}）\n"
+    start = (date.fromisoformat(day) - timedelta(days=30)).isoformat()
+    out = ["## 近 30 天的 8-K 公告（事项代码）", ""]
+    for acc, form, _, pub, _, items in rows:
+        if pub[:10] < start:
+            continue
+        names = "、".join(f"{i} {ITEMS_8K.get(i, '')}".strip() for i in (items or "").split(",") if i and i != "9.01")
+        out.append(f"- {pub[:10]} {form}：{names or '—'}")
+    if len(out) == 2:
+        out.append("- 无")
+    return "\n".join(out) + "\n"
 ISOLATION = '{"autoMemoryEnabled":false,"claudeMdExcludes":["**/CLAUDE.md","**/AGENTS.md","**/CLAUDE.local.md"]}'
 ALLOWED_LATIN = {"EPS", "GAAP", "non-GAAP", "Non-GAAP", "FCF", "T", "VIX", "Q"}
 GENERIC_NAME_WORDS = {"INC", "CORP", "CORPORATION", "CO", "COMPANY", "HOLDINGS", "HOLDING", "GROUP", "LTD", "PLC",
@@ -54,6 +76,7 @@ def pct(x: float | None, places: int = 1) -> str:
     return "—" if x is None or (isinstance(x, float) and math.isnan(x)) else f"{x * 100:+.{places}f}%"
 
 
+NAMED = False   # --named：实名资料包（给代码、公司、日期与复权价），用于 2026-07 以后模型不记得的窗口
 COARSE = False  # --coarse：数字改成区间，去掉板块与大盘的逐日走势、分业务分地区结构（第 0 步发现精确数字是主要指纹）
 
 
@@ -94,7 +117,7 @@ def price_section(stock: list[dict], sector: list[dict], market: list[dict]) -> 
     sec, mkt = by_date(sector), by_date(market)
     sbase, mbase = sec.get(window[0]["date"]), mkt.get(window[0]["date"])
     n = len(window) - 1
-    idx = lambda v: f"{v / base * 100:.1f}"  # noqa: E731
+    idx = (lambda v: f"{v:.2f}") if NAMED else (lambda v: f"{v / base * 100:.1f}")  # noqa: E731
     closes = [r["c"] for r in stock]
     vol20 = None
     if len(closes) > 21:
@@ -116,7 +139,8 @@ def price_section(stock: list[dict], sector: list[dict], market: list[dict]) -> 
               f"- T 日成交量 / 前 50 日均量：{'—' if v_t is None else f'{v_t:.1f}'}",
               f"- 可用历史：{n + 1} 个交易日（不足 251 表示上市不满一年）", ""]
     cols = "| 日 | 开 | 高 | 低 | 收 | 量比 |" if COARSE else "| 日 | 开 | 高 | 低 | 收 | 量比 | 板块 | 大盘 |"
-    lines += [f"## 最近 60 个交易日（日线；T−{n} 收盘 = 100）", "", cols, "|---" * (cols.count("|") - 1) + "|"]
+    title = "## 最近 60 个交易日（日线；本股为复权价，板块与大盘以 T−{n} = 100 换算）" if NAMED else f"## 最近 60 个交易日（日线；T−{n} 收盘 = 100）"
+    lines += [title.replace("{n}", str(n)), "", cols, "|---" * (cols.count("|") - 1) + "|"]
     start = len(stock) - min(60, len(window))
     for i in range(start, len(stock)):
         r, k = stock[i], len(stock) - 1 - i
@@ -336,15 +360,20 @@ def build(ticker: str, day: str, node: str, packet_id: str, accession: str | Non
     sector, market = rows_through(bench, day), rows_through("SPY", day)
     price_md, pinfo = price_section(stock, sector, market)
     fund_md, finfo = fundamentals_section(ticker, day, stock[-1]["raw_c"])
-    head = [f"# 匿名资料包 {packet_id}", "",
-            "公司名称、价格水平与日期都已隐去：日期写成 T−n（决策日 T 之前第 n 个交易日）；价格以 T−250 收盘 = 100 换算"
-            "（已按拆股与分红调整）；财务只给比率与增速。", "",
-            "## 节点", "", f"- 类型：{NODE[node]}"]
+    if NAMED:
+        head = [f"# 资料包 {packet_id}：{ticker}（{finfo.get('company') or ''}），决策日 {day}（当天收盘后）", "",
+                "日期写成 T−n（决策日 T 之前第 n 个交易日）；本股价格为复权价；财务只给比率与增速。", "",
+                "## 节点", "", f"- 类型：{NODE[node]}"]
+    else:
+        head = [f"# 匿名资料包 {packet_id}", "",
+                "公司名称、价格水平与日期都已隐去：日期写成 T−n（决策日 T 之前第 n 个交易日）；价格以 T−250 收盘 = 100 换算"
+                "（已按拆股与分红调整）；财务只给比率与增速。", "",
+                "## 节点", "", f"- 类型：{NODE[node]}"]
     if detail and "platform_low" in detail:
         # 关键时刻表的平台价是建表时的复权收盘口径：先换成相对节点日收盘的比例，再换到本资料包的指数
         km = data_tools.get_price_history(ticker, start=(date.fromisoformat(day) - timedelta(days=10)).isoformat(), end=day)
         km_close = next(float(r[5] or r[4]) for r in reversed(km["rows"]) if r[0] == day)
-        node_idx = stock[-1]["c"] / pinfo["base_close"] * 100
+        node_idx = stock[-1]["c"] if NAMED else stock[-1]["c"] / pinfo["base_close"] * 100
         lo, hi = (detail["platform_low"] / km_close * node_idx, detail["platform_high"] / km_close * node_idx)
         head.append(f"- 整理区：{lo:.1f} – {hi:.1f}（宽度约 {detail.get('width_in_daily_vol', 0):.1f} 个日波动）")
     head += [f"- 行业大类：{SECTOR.get(bench, '—')}", ""]
@@ -354,9 +383,11 @@ def build(ticker: str, day: str, node: str, packet_id: str, accession: str | Non
         e_md, einfo = earnings_section(ticker, day, accession, use_llm, stock, sector)
         parts.append(e_md)
         info.update(einfo)
+    if NAMED:
+        parts.append(filings_section(ticker, day))
     parts.append(market_section(day))
     packet = "\n".join(parts)
-    info["leaks"] = leak_check(packet, ticker, finfo.get("company"), info.get("source_text"))
+    info["leaks"] = [] if NAMED else leak_check(packet, ticker, finfo.get("company"), info.get("source_text"))
     return packet, info
 
 
@@ -371,10 +402,11 @@ def main() -> None:
     ap.add_argument("--id", required=True)
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--coarse", action="store_true")
+    ap.add_argument("--named", action="store_true")
     ap.add_argument("--benchmark", help="板块 ETF；默认取 signals/meta.json 的映射")
     a = ap.parse_args()
-    global COARSE
-    COARSE = a.coarse
+    global COARSE, NAMED
+    COARSE, NAMED = a.coarse, a.named
     if a.node == "earnings" and not a.accession:
         raise SystemExit("--accession required for earnings")
     packet, info = build(a.ticker.upper(), a.date, a.node, a.id, a.accession,
