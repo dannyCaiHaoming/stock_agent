@@ -2,7 +2,7 @@
 
 总设计依据：[docs/design-position-lifecycle-2026-11-28.md](../../docs/design-position-lifecycle-2026-11-28.md) §2 目标中的“经济价值”与 §5 L3；用户 2026-11-30／12-01 的 L 阶段方向（数据 → 分析 → 判断 → 执行，逐层找因子，少亏多赚），以及 §8 用户决定“持有 120 天之内、最多 8 只”。
 来源分析：[docs/analysis/strategy-review-2026-12-03.md](../../docs/analysis/strategy-review-2026-12-03.md)
-设计：已定（2026-12-03，用户要求把分析全部做成设计并实现）；实现：进行中；验收：未开始
+设计：已定（2026-12-03，用户要求把分析全部做成设计并实现）；实现：八个检验完成，前瞻 v2 实现中；验收：检验部分已复核
 更新时间：2026-12-03 JST
 
 ## 当前核心目标
@@ -86,8 +86,15 @@
 ## 验证和实施结论
 | 结论 | 基线／条件 | 验证层次与结果 | 证据位置 | 未覆盖或限制 |
 | --- | --- | --- | --- | --- |
-
-（执行后由主会话回写。）
+| ① S1a 弱证据：统一止损 +0.39R（聚类 t 1.50）、百分比 +2.2pp（t 1.73） | 历史 2019–2025，剔除 6 只 | 历史样本内；主会话抽查原始输出一致 | `evals/replay/s1a-fair/results.md` | 只按月聚类，未处理同股多次出现 |
+| ② 跌破不作离场信号（H1 无结论，H2 不通过） | 同上，1811 个节点 | 历史样本内 | `evals/replay/hold-breakdown/results.md` | CTRL 占 80% |
+| ③ Agent 判跌破原因无价值（Q1–Q3 不通过，方向相反） | 窗口 96 个节点，无新闻（GDELT 试查 2/5） | 窗口，真实 Sonnet 96 次 | `evals/replay/breakdown-cause/results.md` | 18 周、单一行情；无新闻输入 |
+| ④ 跨财报照常持有（减半 ΔR −0.20R，t −2.87） | 历史，6951 笔遇财报 | 历史样本内 | `evals/replay/hold-earnings/results.md` | 历史用实际公告日 |
+| ⑤(a) 2026 上半年不干净（Q1 91%，Q2 67%） | 46 题，1 次调用 | 真实 Sonnet | `evals/replay/memory-probe-h1/results.md` | 每季度只有 11–12 题 |
+| ⑥ 不回放，只进前瞻 v2 | ⑤(a) 不干净 | 按登记分支 | `evals/replay/s2-rank/registration.md` | — |
+| ⑦ 不加仓、不移动止损 | 历史 | 历史样本内 | `evals/replay/winner-management/results.md` | 加仓 R 与原持仓 R 尺度不同 |
+| ⑧ S1a+S2 采用 C8s；只做 S1a 时上限无改善；每 1R ≈ 账户 0.25–0.4% | 历史 | 历史样本内 | `evals/replay/portfolio-risk/results.md` | C8s 过线很薄 |
+| 策略 v2 规格 | 以上 | 汇总 | `evals/replay/strategy-v2.md` | 没有被证实的优势 |
 
 ## 总设计与文档入口同步
 - 总设计 §5 状态行加一句指向本 MVP；handoff 当前焦点与下一步同步。
