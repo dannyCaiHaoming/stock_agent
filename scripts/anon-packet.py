@@ -376,7 +376,8 @@ def build(ticker: str, day: str, node: str, packet_id: str, accession: str | Non
         km_close = next(float(r[5] or r[4]) for r in reversed(km["rows"]) if r[0] == day)
         node_idx = stock[-1]["c"] if NAMED else stock[-1]["c"] / pinfo["base_close"] * 100
         lo, hi = (detail["platform_low"] / km_close * node_idx, detail["platform_high"] / km_close * node_idx)
-        head.append(f"- 整理区：{lo:.1f} – {hi:.1f}（宽度约 {detail.get('width_in_daily_vol', 0):.1f} 个日波动）")
+        w = detail.get("width_in_daily_vol")
+        head.append(f"- 整理区：{lo:.1f} – {hi:.1f}" + (f"（宽度约 {w:.1f} 个日波动）" if w else ""))
     head += [f"- 行业大类：{SECTOR.get(bench, '—')}", ""]
     parts = ["\n".join(head), price_md, "", fund_md]
     info: dict = {"ticker": ticker, "date": day, "node": node, "benchmark": bench, "coarse": COARSE, **pinfo, **finfo}

@@ -1,6 +1,6 @@
 # Design：交易计划生命周期顾问（2026-11-28）
 
-状态：**已确认**（2026-11-28，§8 已由用户回答）。L1 已实现，三个固定用例通过，真实前瞻用例待用户；见 `fucxxx-codex-spec/designs/position-lifecycle.md`。2026-11-30 用户停止 Decision-First 的 P1 验收与 P2，见 §4。
+状态：**已确认**（2026-11-28，§8 已由用户回答）。L1 已实现，三个固定用例通过，真实前瞻用例待用户；见 `fucxxx-codex-spec/designs/position-lifecycle.md`。2026-11-30 用户停止 Decision-First 的 P1 验收与 P2，见 §4。2026-12-03 起 L 阶段的策略证据复核与改进为 MVP R1，见 `fucxxx-codex-spec/designs/strategy-review.md`（策略 v2：`evals/replay/strategy-v2.md`）。
 
 来源：
 - 用户 2026-11-28 的方向反馈：不想无上限地继续回测扫描；不要“纯量化因子控制买卖”的机械系统；认同优秀选手的核心是“多赚少亏”而不是胜率；希望在现有 Agent 基座上改造。

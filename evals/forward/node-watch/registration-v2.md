@@ -38,3 +38,12 @@ v1 见 [registration.md](registration.md)，记录 `nodes.jsonl`、`judgments.js
 - Sonnet 每月约 150–300 次（S2 约 20 次/月 × 每次最多 6 个、跌破判断约 40–80 次、8-K 与市场节点约 10–20 次）；Haiku 不再用于 S1a。
 - 提示原文存 `prompts-v2.md`，运行前提交；之后不改，要改另起版本。
 - 不下单、不连接券商；全部为纸面记录。
+
+## 6. 实施记录（2026-12-03，不改上面的规则）
+- 股票池快照：SSGA 11 只板块 SPDR 持仓（快照日 2026-12-01），抽取 267 只、新增 223 只，与原 106 只合计 329 只；生成脚本 `.local/runs/node-watch/build-universe-v2.py`，原始文件在 `.local/runs/node-watch/holdings/`。
+- 首跑（回补 12-01～12-02）：突破 7、跌破后收回 3、财报 1（S1b）、重要 8-K 3；S2 抽中 7 个，两次 RANK 调用全部成功；A 账 0、B 账 2（LYV、NXPI）。v1 记录未改动。
+- 资料包显示缺陷修正：detail 里没有 `width_in_daily_vol` 时，不再显示“宽度约 0.0 个日波动”（`scripts/anon-packet.py`）。这个缺陷 v1 与阶段 B 的部分资料包里也有。公司名为空时重建一次资料包，仍为空就在判断记录里标 `packet_company_missing`。
+- 数据源：首扫有 133 只价格、146 只 8-K 列表取不到。加重试后，价格只剩 1 只取不到（新上市，属正常），8-K 列表仍有 106 只。原因是 SEC 网关在请求量大时断开 Python 客户端（同时用 curl 能完整下载）。已加熔断：连续 8 次 SEC 网络失败后，本次运行停止 SEC 请求，其余记 `data_missing`（原因 `sec_circuit_open`）。每次运行回看最近 7 个交易日，第二天会补扫。
+- 已知限制：8-K 列表取不到的股票，会漏掉财报（S1a、S1b）与重要 8-K 节点，直到之后某次运行取到为止。若连续多日取不到，财报节点会漏记，这会直接影响 A 账。
+- 流程偏差：`prompts-v2.md` 是首跑之后才提交的汇编；其中四段提示原文在运行前已分别提交（RANK、CAUSE 在 85fc727，HOLD、MARKET 在 7c3d0fc），程序核对一致。首跑记录里的 `code_version` 为 `c00dfbc-dirty`，因为 v2 实现当时还没提交，对应代码见随后的提交。
+- 熔断已用不联网的测试验证（`.local/runs/node-watch/test-breaker.py`）。真实 SEC 恢复之后的行为还没验证：截至 2026-12-03 晚，Python 客户端仍被断开。

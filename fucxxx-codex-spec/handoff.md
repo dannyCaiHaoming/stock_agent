@@ -6,7 +6,7 @@
 本文件由主会话维护；子会话返回本区结果和状态，不更新此处。
 
 ## 当前焦点
-- **进行中（2026-12-03）：MVP R1 策略证据复核与改进**。分析 [docs/analysis/strategy-review-2026-12-03.md](../docs/analysis/strategy-review-2026-12-03.md)，设计 [designs/strategy-review.md](designs/strategy-review.md)，活动 plan [plans/strategy-review-impl.md](plans/strategy-review-impl.md)。用户要求全部实现：Opus 编排、Sonnet 子 Agent 实现。八个检验的登记已在运行前提交；之后汇总策略 v2 并上线前瞻 v2。
+- **MVP R1 策略证据复核与改进（2026-12-03）：已完成**。分析 [docs/analysis/strategy-review-2026-12-03.md](../docs/analysis/strategy-review-2026-12-03.md)，设计与结论 [designs/strategy-review.md](designs/strategy-review.md)，策略 v2 [evals/replay/strategy-v2.md](../evals/replay/strategy-v2.md)。八个检验：①S1a 弱证据（t 1.5）；②跌破不作离场信号；③Agent 判跌破原因不通过（方向相反）；④跨财报照常持有；⑤a 2026 上半年模型记得；⑥只进前瞻；⑦不加仓、不移动止损；⑧最多 8 个、同板块 3 个。前瞻 v2（`daily` 默认）已上线，首跑通过。**阻塞**：SEC 自 12-03 下午起断开 Python 客户端（curl 正常），106 只股票的 8-K 列表取不到，财报节点会漏；已加熔断，第二天补扫。
 - 当前路线：**交易计划生命周期**（2026-11-28 起），总设计 [docs/design-position-lifecycle-2026-11-28.md](../docs/design-position-lifecycle-2026-11-28.md)，已确认（§8 用户已答）。
 - 当前 MVP：L1 可用性，子设计 [designs/position-lifecycle.md](designs/position-lifecycle.md)，plan [plans/position-lifecycle-impl.md](plans/position-lifecycle-impl.md)（返工 [rework1](plans/position-lifecycle-rework1.md)、[rework2](plans/position-lifecycle-rework2.md)、[rework3](plans/position-lifecycle-rework3.md)、[rework4](plans/position-lifecycle-rework4.md)、[rework5](plans/position-lifecycle-rework5.md)）。
 - 状态：实现完成（返工 5 次；返工 3 限价挂单，返工 4、5 由 Opus 实现、Opus 独立复查无阻断）；417 个离线测试通过；三个固定用例 A/B/C 通过；历史走查 4 例（IBM/TER/GS/MRVL，照计划 +36.5R、持有 +35.4R，不是效果证据；用户认为不能代替真实前瞻）；plan-review 加入浮盈保护判断；**真实前瞻用例：NVDA，12-04（10-Q 截止）后用修订后的 trade-plan 重跑**（11-28 两次实时尝试 NVDA not_formed、PL wait；与 astra 讨论后修订 Skill）。验收记录 [evidence/position-lifecycle-acceptance.md](evidence/position-lifecycle-acceptance.md)。
@@ -55,7 +55,10 @@
 - 首次联网跑批量脚本（score-*、build-*、key moments）时，约 4,100 个陈旧缓存 key 会各重下一次补末日行（返工 5），可能遇到 Yahoo 限流。
 
 ## 下一步
-- 每个交易日收盘后跑 `scripts/forward-nodes.py daily`（扫描约 7 分钟，判断每天约 1–3 次调用；定时方式待用户定）。
+- 每个交易日收盘后跑 `scripts/forward-nodes.py daily`（现为 v2：329 只，扫描约 30 分钟以上；每次最多 20 次调用；定时方式待用户定，用户已拿到 launchd 设置提示）。
+- 先复查 SEC：`list_filings('AAPL')` 用 Python 客户端能否取到。仍被断开就请用户决定：是否把 `product/mcp/live/sec_client.py` 的 `http_get` 改用 curl_cffi（Yahoo 已在用）。
+- 2027-03-31 起每季度评估前瞻 v2（⑥ 突破概率排序、③ 持有中跌破、A 账成绩）。
+- 待用户取舍：④显示财报前减半可把超过 −2R 的比例从 6.6% 降到 0.9%，代价约每笔 0.2R；按登记没采用。
 - 12-04 之后 NVDA 重跑：`trade-plan` 出计划→ 用户复述失效条件 → 下一次公开事件后 `plan-review` → `score-plans.py` 结算 → 回填验收记录，L1 收口。
 - L1 收口后：用户决定 L2 的范围（2026-11-30 主会话提出的修订建议待用户确认）。
 - 当前授权：实现与验收到 L1；之后的 commit 仍需用户同意。

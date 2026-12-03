@@ -2,7 +2,7 @@
 
 总设计依据：[docs/design-position-lifecycle-2026-11-28.md](../../docs/design-position-lifecycle-2026-11-28.md) §2 目标中的“经济价值”与 §5 L3；用户 2026-11-30／12-01 的 L 阶段方向（数据 → 分析 → 判断 → 执行，逐层找因子，少亏多赚），以及 §8 用户决定“持有 120 天之内、最多 8 只”。
 来源分析：[docs/analysis/strategy-review-2026-12-03.md](../../docs/analysis/strategy-review-2026-12-03.md)
-设计：已定（2026-12-03，用户要求把分析全部做成设计并实现）；实现：八个检验完成，前瞻 v2 实现中；验收：检验部分已复核
+设计：已定（2026-12-03，用户要求把分析全部做成设计并实现）；实现：完成；验收：八个检验与策略 v2 已复核；前瞻 v2 首跑通过，SEC 数据源受阻（见下）
 更新时间：2026-12-03 JST
 
 ## 当前核心目标
@@ -95,6 +95,7 @@
 | ⑦ 不加仓、不移动止损 | 历史 | 历史样本内 | `evals/replay/winner-management/results.md` | 加仓 R 与原持仓 R 尺度不同 |
 | ⑧ S1a+S2 采用 C8s；只做 S1a 时上限无改善；每 1R ≈ 账户 0.25–0.4% | 历史 | 历史样本内 | `evals/replay/portfolio-risk/results.md` | C8s 过线很薄 |
 | 策略 v2 规格 | 以上 | 汇总 | `evals/replay/strategy-v2.md` | 没有被证实的优势 |
+| 前瞻 v2 已上线：329 只股票池、两本账、RANK/CAUSE 提示；首跑 2 次调用成功，v1 记录未变 | `scripts/forward-nodes.py`（`daily` 默认 v2，`--v1` 走旧路径） | 真实数据首跑；熔断用不联网测试 | `evals/forward/node-watch/registration-v2.md` §6 | CAUSE、HOLD、MARKET 与 A 账准入还没在真实节点上触发；SEC 正在断开 Python 客户端，106 只股票的 8-K 列表取不到，会漏财报节点 |
 
 ## 总设计与文档入口同步
 - 总设计 §5 状态行加一句指向本 MVP；handoff 当前焦点与下一步同步。
