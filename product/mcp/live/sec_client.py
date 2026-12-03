@@ -9,11 +9,11 @@ import re
 import socket
 import ssl
 import time
-from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from urllib.error import URLError
+from urllib.request import HTTPRedirectHandler
 
 from product.mcp.live.cache import SnapshotCache
-from product.mcp.live.tls import verified_https_context
+from product.mcp.live.tls import verified_ca_file
 from product.mcp.live.sec import (
     ADAPTER_VERSION,
     PRIMARY_DOCUMENT_PATH_PATTERN,
@@ -26,7 +26,7 @@ from product.mcp.live.sec import (
 from product.mcp.provenance import iso_utc, parse_timestamp
 
 CLIENT_VERSION = "sec-readonly/0.3.1"
-TRANSPORT_VERSION = "sec-https/1.0.0"
+TRANSPORT_VERSION = "sec-https/2.0.0"
 OWNERSHIP_DOCUMENT_RESOLUTION_VERSION = "sec-ownership-document-resolution/1.0.0"
 MAX_BYTES = 32 * 1024 * 1024
 
@@ -42,10 +42,18 @@ class FetchError(ValueError):
     pass
 
 
+# curl 错误码 → 既有分类；其余（含 18 正文不完整、52/56 连接被断开）归 NETWORK_ERROR，由 fetch 退避重试。
+CURL_CATEGORIES = {60: "TLS_CERTIFICATE_VERIFY_FAILED", 35: "TLS_ERROR", 6: "DNS_ERROR",
+                   7: "CONNECTION_REFUSED", 28: "TIMEOUT"}
+
+
 class SecTransportError(TimeoutError):
     def __init__(self, error):
         cause = error.reason if isinstance(error, URLError) else error
-        if isinstance(cause, ssl.SSLCertVerificationError):
+        curl_code = getattr(cause, "code", None)
+        if type(cause).__module__.startswith("curl_cffi") and curl_code is not None:
+            category = CURL_CATEGORIES.get(int(curl_code), "NETWORK_ERROR")
+        elif isinstance(cause, ssl.SSLCertVerificationError):
             category = "TLS_CERTIFICATE_VERIFY_FAILED"
         elif isinstance(cause, ssl.SSLError):
             category = "TLS_ERROR"
@@ -62,6 +70,8 @@ class SecTransportError(TimeoutError):
             value = getattr(cause, key, None)
             if type(value) is int:
                 self.details[key] = value
+        if type(cause).__module__.startswith("curl_cffi") and curl_code is not None:
+            self.details["curl_code"] = int(curl_code)
         super().__init__("SEC_TRANSPORT_FAILURE")
 
 
@@ -78,26 +88,55 @@ def validate_sec_url(url: str) -> str:
 
 
 class _NoRedirect(HTTPRedirectHandler):
+    """market_context、eastmoney 的 urllib 传输仍在用。"""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
+_SESSION = None
+
+
+def _session():
+    """进程内复用一个 curl_cffi 会话（连接复用）；不模拟浏览器，身份只用声明的 SEC User-Agent。"""
+    global _SESSION
+    if _SESSION is None:
+        from curl_cffi.requests import Session
+        _SESSION = Session()
+    return _SESSION
+
+
 def http_get(url: str, user_agent: str) -> Response:
+    # 2026-12-03 起改用 curl_cffi：SEC 网关在大正文中途断开 Python urllib（IncompleteRead），同时 curl 能完整下载。
     validate_sec_url(url)
-    request = Request(url, headers={"User-Agent": user_agent, "Accept-Encoding": "identity"}, method="GET")
+    from curl_cffi.curl import CURL_WRITEFUNC_ERROR, CurlError
+    chunks, total, exceeded = [], 0, False
+
+    def receive(chunk):
+        nonlocal total, exceeded
+        if total + len(chunk) > MAX_BYTES:
+            exceeded = True
+            return CURL_WRITEFUNC_ERROR
+        chunks.append(chunk)
+        total += len(chunk)
+        return len(chunk)
+
     try:
-        with build_opener(_NoRedirect(), HTTPSHandler(context=verified_https_context())).open(request, timeout=20) as response:
-            raw = response.read(MAX_BYTES + 1)
-            if len(raw) > MAX_BYTES:
-                raise FetchError("SEC_RESPONSE_TOO_LARGE")
-            return Response(response.status, raw, response.headers.get("Retry-After"))
-    except HTTPError as exc:
-        # 不持久化错误正文、认证头或可能包含联系身份的异常文本。
-        retry_after = exc.headers.get("Retry-After")
-        exc.close()
-        return Response(exc.code, b"", retry_after)
-    except (URLError, OSError) as exc:
-        raise SecTransportError(exc) from exc
+        response = _session().get(
+            url, headers={"User-Agent": user_agent}, timeout=30, allow_redirects=False,
+            verify=verified_ca_file(), content_callback=receive,
+        )
+    except CurlError as exc:
+        if exceeded:
+            raise FetchError("SEC_RESPONSE_TOO_LARGE") from None
+        # 不持久化异常文本（可能含联系身份）；只保留分类与 curl 错误码。
+        raise SecTransportError(exc) from None
+    if exceeded:
+        raise FetchError("SEC_RESPONSE_TOO_LARGE")
+    retry_after = response.headers.get("Retry-After")
+    if response.status_code != 200:
+        # 不持久化错误正文；重定向不跟随，按失败处理。
+        return Response(response.status_code, b"", retry_after)
+    return Response(200, b"".join(chunks), retry_after)
 
 
 class SecClient:

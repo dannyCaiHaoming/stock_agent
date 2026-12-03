@@ -47,3 +47,4 @@ v1 见 [registration.md](registration.md)，记录 `nodes.jsonl`、`judgments.js
 - 已知限制：8-K 列表取不到的股票，会漏掉财报（S1a、S1b）与重要 8-K 节点，直到之后某次运行取到为止。若连续多日取不到，财报节点会漏记，这会直接影响 A 账。
 - 流程偏差：`prompts-v2.md` 是首跑之后才提交的汇编；其中四段提示原文在运行前已分别提交（RANK、CAUSE 在 85fc727，HOLD、MARKET 在 7c3d0fc），程序核对一致。首跑记录里的 `code_version` 为 `c00dfbc-dirty`，因为 v2 实现当时还没提交，对应代码见随后的提交。
 - 熔断已用不联网的测试验证（`.local/runs/node-watch/test-breaker.py`）。真实 SEC 恢复之后的行为还没验证：截至 2026-12-03 晚，Python 客户端仍被断开。
+- SEC 传输修复（2026-12-03 晚）：复查时小文件已能取到，但 AAPL 等大文件仍在约 48KB 处被截断。`product/mcp/live/sec_client.py` 的 `http_get` 改用 curl_cffi（不模拟浏览器，仍用声明的 SEC User-Agent，证书校验、不跟随重定向、32MB 上限不变）。强制不用缓存重取 329 只的 8-K 列表：329 只全部成功，耗时 20 分钟。熔断保留。之前漏掉的节点由之后每次运行回看 7 个交易日补上。

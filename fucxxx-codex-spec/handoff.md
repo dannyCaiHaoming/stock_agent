@@ -56,7 +56,7 @@
 
 ## 下一步
 - 每个交易日收盘后跑 `scripts/forward-nodes.py daily`（现为 v2：329 只，扫描约 30 分钟以上；每次最多 20 次调用；定时方式待用户定，用户已拿到 launchd 设置提示）。
-- 先复查 SEC：`list_filings('AAPL')` 用 Python 客户端能否取到。仍被断开就请用户决定：是否把 `product/mcp/live/sec_client.py` 的 `http_get` 改用 curl_cffi（Yahoo 已在用）。
+- SEC 已修（2026-12-03，用户同意）：`http_get` 改用 curl_cffi，329 只强制重取全部成功。下一次 daily 运行会回看 7 个交易日，补上 12-01 起漏掉的财报与 8-K 节点；留意补出的 S1a 是否进 A 账。
 - 2027-03-31 起每季度评估前瞻 v2（⑥ 突破概率排序、③ 持有中跌破、A 账成绩）。
 - 待用户取舍：④显示财报前减半可把超过 −2R 的比例从 6.6% 降到 0.9%，代价约每笔 0.2R；按登记没采用。
 - 12-04 之后 NVDA 重跑：`trade-plan` 出计划→ 用户复述失效条件 → 下一次公开事件后 `plan-review` → `score-plans.py` 结算 → 回填验收记录，L1 收口。
