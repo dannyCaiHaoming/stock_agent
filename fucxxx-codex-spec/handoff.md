@@ -1,11 +1,12 @@
 # 当前开发交接
 
-更新时间：2026-11-30（JST）
+更新时间：2026-12-03（JST）
 主会话／协调负责人：Claude Code（Opus）；Claude 额度不足时由 Codex CLI（`gpt-6.2-astra`）接任，接任前先核对本文件与实际 git 状态。
 项目根与主工作区：`/Users/caihaoming/Documents/stock_agent`，分支 `main`（不开分支）。
 本文件由主会话维护；子会话返回本区结果和状态，不更新此处。
 
 ## 当前焦点
+- **进行中（2026-12-03）：MVP R1 策略证据复核与改进**。分析 [docs/analysis/strategy-review-2026-12-03.md](../docs/analysis/strategy-review-2026-12-03.md)，设计 [designs/strategy-review.md](designs/strategy-review.md)，活动 plan [plans/strategy-review-impl.md](plans/strategy-review-impl.md)。用户要求全部实现：Opus 编排、Sonnet 子 Agent 实现。八个检验的登记已在运行前提交；之后汇总策略 v2 并上线前瞻 v2。
 - 当前路线：**交易计划生命周期**（2026-11-28 起），总设计 [docs/design-position-lifecycle-2026-11-28.md](../docs/design-position-lifecycle-2026-11-28.md)，已确认（§8 用户已答）。
 - 当前 MVP：L1 可用性，子设计 [designs/position-lifecycle.md](designs/position-lifecycle.md)，plan [plans/position-lifecycle-impl.md](plans/position-lifecycle-impl.md)（返工 [rework1](plans/position-lifecycle-rework1.md)、[rework2](plans/position-lifecycle-rework2.md)、[rework3](plans/position-lifecycle-rework3.md)、[rework4](plans/position-lifecycle-rework4.md)、[rework5](plans/position-lifecycle-rework5.md)）。
 - 状态：实现完成（返工 5 次；返工 3 限价挂单，返工 4、5 由 Opus 实现、Opus 独立复查无阻断）；417 个离线测试通过；三个固定用例 A/B/C 通过；历史走查 4 例（IBM/TER/GS/MRVL，照计划 +36.5R、持有 +35.4R，不是效果证据；用户认为不能代替真实前瞻）；plan-review 加入浮盈保护判断；**真实前瞻用例：NVDA，12-04（10-Q 截止）后用修订后的 trade-plan 重跑**（11-28 两次实时尝试 NVDA not_formed、PL wait；与 astra 讨论后修订 Skill）。验收记录 [evidence/position-lifecycle-acceptance.md](evidence/position-lifecycle-acceptance.md)。
