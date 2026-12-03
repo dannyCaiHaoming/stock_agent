@@ -43,6 +43,7 @@
 - 2026-12-01 确认轮（`evals/replay/strategy-b/results-confirm.md`）：87 个新 S2 事件，挑选差 +0.42R（t 1.24）、仓位差 +0.14R（t 0.41），都未确认，按偶然处理。v1 入场只保留机械 S1a；S2 的 Agent 挑选只作前瞻观察。下一步：大盘趋势过滤（不用模型）与配对加因子。
 - 2026-12-01 大盘趋势过滤（`evals/replay/strategy-skeleton/results-market-filter.md`）：SPY 200 日、50 日均线与 20 日涨跌三个过滤器在 2019–2025 都未达标（S1a 恰在大盘弱时最好）；窗口里 F3 看似有用，但与历史相反，不采用。
 - 2026-12-03 市场与宏观节点（`evals/replay/market-nodes/results.md`）：M1 VIX 倒挂放宽止损、M2 首次回撤 10% 后暂停、M3 恐慌后买 SPY 或错杀股，都未达标；倒挂与恐慌期入场 60 天反而更好，但 2019–2025 没有持续熊市。更正：窗口里有 11-05（−4.4%）、11-20（−3.6%，VIX 35.9，首次回撤 10%）等事件，此前探索漏报。
+- 2026-12-03 前瞻节点清单（`evals/forward/node-watch/`，登记提交 7c3d0fc）：每个交易日收盘后 `scripts/forward-nodes.py daily` 扫描个股（财报、突破、跌破、跌破后收回、重要 8-K）与市场节点（SPY −2%、VIX 首次 ≥30、期限倒挂、首次回撤 10%、跌破 50/200 日均线、板块自身急跌），S1a、S2 入场与持有中节点、市场节点由 Sonnet 判断；纸面持仓 = 全部 S1a + Agent 做的 S2。回补 11-20～12-02：21 个节点、8 次调用；11-20 判买 SPY 0.5 倍，5 个 S2 突破全做。2027-03-31 起每季度评估。
 - 已核实的事实（2026-11-28）：
   - SEC“缓存陈旧”是显示问题：UNH submissions 的 `.checked` 为 2026-11-21T16:05Z，内容未变所以 `retrieved_at` 停在 11-13；`list_filings` 未输出 `checked_at`。
   - 唯一真实账本记录 UNH 的 `model` 为模型自报的 `gpt-6`，`code_version.dirty=true`。
@@ -53,6 +54,7 @@
 - 首次联网跑批量脚本（score-*、build-*、key moments）时，约 4,100 个陈旧缓存 key 会各重下一次补末日行（返工 5），可能遇到 Yahoo 限流。
 
 ## 下一步
+- 每个交易日收盘后跑 `scripts/forward-nodes.py daily`（扫描约 7 分钟，判断每天约 1–3 次调用；定时方式待用户定）。
 - 12-04 之后 NVDA 重跑：`trade-plan` 出计划→ 用户复述失效条件 → 下一次公开事件后 `plan-review` → `score-plans.py` 结算 → 回填验收记录，L1 收口。
 - L1 收口后：用户决定 L2 的范围（2026-11-30 主会话提出的修订建议待用户确认）。
 - 当前授权：实现与验收到 L1；之后的 commit 仍需用户同意。
