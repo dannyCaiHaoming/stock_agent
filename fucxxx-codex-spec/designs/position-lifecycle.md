@@ -1,8 +1,8 @@
 # MVP L1：交易计划生命周期——可用性
 
 总设计依据：[docs/design-position-lifecycle-2026-11-28.md](../../docs/design-position-lifecycle-2026-11-28.md) §3–§5
-设计：已定（§8 已由用户回答，2026-11-28；返工 1 规则已并入）；实现：完成（返工 2 次），319 个离线测试通过；验收：三个固定用例通过，真实前瞻用例待用户
-更新时间：2026-11-28（JST）
+设计：已定（§8 已由用户回答，2026-11-28；返工 1–5 的规则已并入本文）；实现：完成（返工 5 次，最后一次 a276755，2026-11-29）；验收：三个固定用例通过，真实前瞻用例（NVDA）待做
+更新时间：2026-12-04（JST）
 
 ## 当前核心目标
 - 服务总设计的目标：Agent 帮用户在进场前写下可核实的理由、放弃理由的事实和预算亏损；新公开事实出现时回到原文复核；结束后能手算净损益和 R。
@@ -27,7 +27,7 @@
 
 **Agent 建议的默认值**（用户未指定，可改）：
 - 模板：L1 只用“催化事件”模板（财报、指引、重大公告之后的机会）。理由：仓库唯一通过检验的能力是读公司消息，复核也由公开事件触发。
-- 纸面资金 100,000 美元，每笔风险预算默认 1,000 美元（1%），8 只同时最多承担 8%。
+- 纸面资金 100,000 美元，每笔风险预算默认 1,000 美元（1%），8 只同时最多承担 8%。**2026-12-04 改为默认 300 美元（0.3%）**：依据策略 v2 ⑧，见下文“对齐策略 v2”。
 - 价格失效以**收盘**判定：某日收盘 ≤ 失效价，下一常规交易日开盘离场（不假设盘中按阈值价成交；跳空会超出预算）。
 - 成本：每边按成交额 10 个基点。
 - 价格用未复权开盘与收盘；分红不计；窗口内疑似拆股或大额分红时标记为“不可结算”。
@@ -109,6 +109,28 @@
 - 到期：区分“日历覆盖到哪天”与“最后交易日”；交易所假日不建模，工作日缺价按未知。
 - `get_trade_plan(view="full")` 新增 Python 计算的 `position_status`（成交、剩余股数、最后收盘、浮盈、浮盈 R、当前失效位）；行情失败为 `price_unavailable`，不填 0。复核的浮盈保护用它。
 
+### 返工 2（astra 复查，2026-11-28）
+- 拆股还原：带 `as_of` 时，只还原“截止日之后、且在该行情响应获取时间（缓存 `retrieved_at`）之前或当天”的拆股；获取之后才发生的拆股不再乘。拆股比例无法解析且结算依赖它时，三线记 `not_settleable`（flag `split_ratio_unparsed`）。
+- 回放写入：该计划在回放截止点之后已有任何记录时，修订、复核、选择一律返回 `HISTORY_WRITE_CONFLICT`，不透露未来记录的内容。
+- `published_at` 只接受 `YYYY-MM-DD` 或带时区的完整 ISO 时间。
+- 到期：`as_of >= cap_date` 且 cap_date 之前没有冻结后的可成交开盘，即报 `expired_unfilled`。
+- `record_plan_choice` 允许有效时间等于所引用记录的有效时间。
+
+### 返工 5（Opus 独立复查，2026-11-29）
+- 行情缓存：记录的观察时刻早于“窗口末日纽约 16:00”且现在已过该时刻，就重新获取一次；失败时用缓存，并标 `last_row_incomplete_session` 或 `last_session_missing`。每个 key 最多多下载一次。
+- `technical_stats` 新增 `overnight_gap`：近 20 个交易日 |开盘 − 前收| / 前收 的均值与中位数，以及 `suggested_min_band_half_width_pct = 2 × 均值`；不足 10 天为 null。
+- `get_trade_plan(view="full")` 的 `position_status` 遇意外异常记 `settle_error`，不让整个调用失败。
+
+### 对齐策略 v2（2026-12-04，MVP H1 第 9 项）
+- 依据：[designs/repo-hygiene.md](repo-hygiene.md) 第 9 项；策略规格 `evals/replay/strategy-v2.md`。
+- **新模板 `earnings_follow`**（财报后跟随，策略 v2 的 S1a）：
+  - 入场条件与失效位由只读工具 `earnings_follow_levels` 计算，算法与阶段 A 的定义一致：D0 相对板块 ≥ +5%；失效位 = D0 最低价，限制在 1–4 个日波动之间；
+  - 只有 D0 就是最近收盘日时才能用；持有期上限 87 个日历日；同板块进行中最多 3 个，由 Skill 核对。
+- **混合止损**（只对 `earnings_follow`）：`plan`、`simple_exit` 两条线加硬止损，价位 = 成交价 − 2 ×（成交价 − 初始失效价）。开盘在其下方按开盘卖出；盘中最低价触及按该价卖出；缺最低价标 `missing_low`。`hold` 线与 `catalyst_event`、旧记录不变。
+- **默认风险预算** 300 美元（0.3%）。
+- **`plan-review` 浮盈保护**改为默认不上移失效位；`earnings_follow` 计划的跌破平台、遇到财报都不作离场理由。
+- 限制：`earnings_follow_levels` 把 D0 最低价换算到复权口径，只在 D0 为最近收盘日时与实际成交价口径一致（Skill 只在这时使用）。入场参考价用 D0 收盘，阶段 A 用的是次日开盘，所以次日跳空高开时失效位比阶段 A 宽（窗口 20 例中 7 例）。联网核对见 `evidence/repo-hygiene-online-check.md`。
+
 ### MCP 工具（`product/mcp/server.py`，一名实现者负责注册）
 `size_trade_plan(entry_ref, price_invalidation, risk_budget=1000)`（只读）、`save_plan_candidate(ticker, outcome, reason, replay_as_of?)`（outcome 只能 wait / not_formed）、`save_trade_plan(...)`、`revise_trade_plan(plan_id, reason, sources, changes, replay_as_of?)`、`save_plan_review(...)`、`record_plan_choice(plan_id, ref_id, choice, note)`、`get_trade_plan(plan_id)`、`list_trade_plans(ticker?, active_only?)`。错误沿用 `DecisionLogError` 与 `explain_errors`。
 
@@ -150,12 +172,12 @@
 ## 验证和实施结论
 | 结论 | 基线／条件 | 验证层次与结果 | 证据位置 | 未覆盖或限制 |
 | --- | --- | --- | --- | --- |
-| 记录、工具、三线结算可用，结算可手算 | main 5ea1d8c + 本轮未提交改动 | 离线测试 319 通过；A 手算与脚本、astra 独立手算一致 | evidence/position-lifecycle-acceptance.md | 只是流程与算术，不证明效果 |
+| 记录、工具、三线结算可用，结算可手算 | main a276755（返工 5） | 返工 5 时离线测试 417 通过（2026-12-04 全量 1,104 通过）；A 手算与脚本、astra 独立手算一致 | evidence/position-lifecycle-acceptance.md | 只是流程与算术，不证明效果 |
 | 复核两步法在实跑中成立 | Codex terra 回放 A | 收盘跌破失效位时论点判 unchanged、动作 EXIT（价格不改论点） | `.local/runs/*L1-A-review*` | 单例；双跑稳定性留到 L2 |
 | 计划不成立时如实记录 | Codex terra 回放 B | 指引超预期但说不出市场错在哪 → not_formed 入漏斗 | `.local/runs/*L1-B-reopen*` | 重开链路由工具直接调用验证 |
 | 区间外不成交 | Codex terra 回放 C | 开盘 34.50 > 上限 33.90 → unfilled | `.local/runs/*L1-C-plan*` | — |
-| 真实前瞻用例 | 待用户选股 | 未开始 | — | L1 最后一项 |
+| 真实前瞻用例 | NVDA：11-28 两次实时尝试为 not_formed、wait；修订 trade-plan 后待 Q3 10-Q（截止 12-04；如交 NT 10-Q 则 12-09）之后重跑 | 未完成 | `.local/runs/nvda-dialog-20261128/` | L1 最后一项；由 `plans/position-lifecycle-impl.md` 承担 |
 
 ## 总设计与文档入口同步
-- 总设计 §8 已回答并同步；返工规则已并入本文“返工 1 定下的规则”，返工 2 见验收记录。
+- 总设计 §8 已回答并同步；返工 1–5 的规则已并入本文（返工 1–5 的临时 plan 已于 2026-12-04 移除，执行记录在 `evidence/position-lifecycle-h3.md`）。
 - 文档入口：roadmap 当前路线 L1 行；handoff 活动工作表。

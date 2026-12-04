@@ -328,3 +328,99 @@ class BenchmarkFallbackTests(unittest.TestCase):
         decision_tools._PROFILE_SECTOR.clear()
         self.assertEqual(self.lookup(fail=True), ("no_sector", "none"))
 
+
+
+class EarningsFollowTests(unittest.TestCase):
+    """earnings_follow on synthetic prices.
+
+    Hand example: closes alternate 100, 101, 100, ... through index 38 (close 100), filing accepted 17:00 on
+    index 38 -> P = 38, D0 = 39, D0 close = 100 x 1.06 = 106 against a flat sector ETF, so reaction = +0.06 (>= 0.05).
+    The 20 returns to D0 are 19 alternating +1% / -0.99% and one +6%, population stdev = 0.016356, so
+    sigma x entry = 1.7337 and 4 sigma x entry = 6.9349. D0 low 102 -> distance 4 inside [1.7337, 6.9349]: stop 102
+    ('none'), hard stop = 106 - 2 x 4 = 98. Low 105 -> distance 1 < 1.7337: stop 106 - 1.7337 = 104.2663 (widened).
+    Low 95 -> distance 11 > 6.9349: stop 106 - 6.9349 = 99.0651 (tightened).
+    """
+
+    def setUp(self):
+        self.jump = 1.06
+
+    def build(self, n=40, jump=1.06, low=102.0, filing="T17:00", filing_index=38):
+        dates = weekdays(n)
+        closes = {d: 100.0 + (k % 2) for k, d in enumerate(dates[:39])}
+        closes[dates[38]] = 100.0
+        closes[dates[39]] = 100.0 * jump
+        for k in range(40, n):
+            closes[dates[k]] = closes[dates[39]]
+        bench = {d: 50.0 for d in dates}
+        lows = {d: closes[d] - 0.5 for d in dates}
+        lows[dates[39]] = low
+        earnings = [{"accession": "A1", "accepted_ny": dates[filing_index] + filing}]
+        return dates, closes, lows, bench, earnings
+
+    def test_qualifying_reaction_after_close_filing(self):
+        r = de.earnings_follow(*self.build())
+        self.assertTrue(r["eligible"])
+        self.assertEqual((r["d0"], r["p_date"], r["qualifies"], r["d0_is_last_session"]),
+                         (weekdays(40)[39], weekdays(40)[38], True, True))
+        self.assertAlmostEqual(r["reaction_excess"], 0.06, places=6)
+        self.assertEqual((r["entry_ref"], r["d0_low"], r["sigma"]), (106.0, 102.0, 0.0164))
+
+    def test_bound_none_keeps_d0_low(self):
+        r = de.earnings_follow(*self.build(low=102.0))
+        self.assertEqual((r["bound_applied"], r["stop_raw"], r["stop_bounded"], r["hard_stop_preview"]),
+                         ("none", 102.0, 102.0, 98.0))
+        self.assertEqual(r["stop_bounded"], r["d0_low"])
+
+    def test_low_too_close_is_widened(self):
+        r = de.earnings_follow(*self.build(low=105.0))
+        self.assertEqual((r["bound_applied"], r["stop_raw"]), ("widened_to_1sigma", 105.0))
+        self.assertAlmostEqual(r["stop_bounded"], 104.2663, places=3)
+
+    def test_low_too_far_is_tightened(self):
+        r = de.earnings_follow(*self.build(low=95.0))
+        self.assertEqual(r["bound_applied"], "tightened_to_4sigma")
+        self.assertAlmostEqual(r["stop_bounded"], 99.0651, places=3)
+        self.assertAlmostEqual(r["hard_stop_preview"], 106 - 2 * (106 - r["stop_bounded"]), places=3)
+
+    def test_small_reaction_does_not_qualify(self):
+        r = de.earnings_follow(*self.build(jump=1.03))
+        self.assertTrue(r["eligible"])
+        self.assertFalse(r["qualifies"])
+        self.assertAlmostEqual(r["reaction_excess"], 0.03, places=6)
+
+    def test_d0_is_last_session_false_when_later_sessions_exist(self):
+        r = de.earnings_follow(*self.build(n=43))
+        self.assertTrue(r["eligible"])
+        self.assertFalse(r["d0_is_last_session"])
+
+    def test_unobserved_d0_is_not_used(self):
+        dates, closes, lows, bench, earnings = self.build()
+        r = de.earnings_follow(dates[:39], closes, lows, bench, earnings)  # D0 = index 39 not yet in the calendar
+        self.assertEqual((r["eligible"], r["reason"]), (False, "no_earnings"))
+
+    def test_no_earnings(self):
+        dates, closes, lows, bench, _ = self.build()
+        r = de.earnings_follow(dates, closes, lows, bench, [])
+        self.assertEqual((r["eligible"], r["reason"]), (False, "no_earnings"))
+
+    def test_old_earnings_are_not_recent(self):
+        r = de.earnings_follow(*self.build(n=39 + 121))
+        self.assertEqual((r["eligible"], r["reason"]), (False, "no_recent_earnings"))
+
+    def test_missing_low_is_ineligible(self):
+        dates, closes, lows, bench, earnings = self.build()
+        del lows[dates[39]]
+        r = de.earnings_follow(dates, closes, lows, bench, earnings)
+        self.assertEqual((r["eligible"], r["reason"]), (False, "missing_price"))
+
+    def test_8k_amendment_duplicate_keeps_first(self):
+        dates, closes, lows, bench, earnings = self.build()
+        earnings.append({"accession": "A2", "accepted_ny": dates[38] + "T18:30"})
+        self.assertEqual(de.earnings_follow(dates, closes, lows, bench, earnings)["accession"], "A1")
+
+
+class EarningsFollowLevelsTests(unittest.TestCase):
+    def test_no_sector_returns_ineligible_without_prices(self):
+        with mock.patch.object(decision_tools, "_benchmark_with_source", lambda t: ("no_sector", "none")):
+            r = decision_tools.earnings_follow_levels("ABC", as_of="2026-06-30")
+        self.assertEqual((r["eligible"], r["reason"], r["benchmark"]), (False, "no_sector", "no_sector"))

@@ -1,6 +1,6 @@
 ---
 name: trade-plan
-description: 交易计划（纸面，L1 只做“催化事件”模板）：用户考虑买入一只美股普通股（“我想买 TICKER”“TICKER 财报后值得做吗”“帮我给 TICKER 写个交易计划”），在进场前写下可核实的论点、放弃理由的事实、价格失效位、预算亏损和持有依据，用 save_trade_plan 冻结；计划不成立就用 save_plan_candidate 记下原因。不启动子 Agent。之后的复核用 plan-review Skill。
+description: 交易计划（纸面，两种模板：“催化事件”与“财报后跟随”）：用户考虑买入一只美股普通股（“我想买 TICKER”“TICKER 财报后值得做吗”“帮我给 TICKER 写个交易计划”），在进场前写下可核实的论点、放弃理由的事实、价格失效位、预算亏损和持有依据，用 save_trade_plan 冻结；计划不成立就用 save_plan_candidate 记下原因。不启动子 Agent。之后的复核用 plan-review Skill。
 ---
 
 # 交易计划
@@ -20,14 +20,25 @@ description: 交易计划（纸面，L1 只做“催化事件”模板）：用�
 
 ## 输入
 - `ticker`；用户的想法（为什么关注它），可选。
-- 纸面资金默认 100,000 美元，每笔风险预算默认 1,000 美元（1%）；用户给了别的预算就用用户的。
+- 纸面资金默认 100,000 美元，每笔风险预算默认 300 美元（0.3%）；用户给了别的预算就用用户的。默认值依据策略 v2 ⑧：只做财报后跟随时，历史最大回撤约 70–82R；按“回撤不超过账户 20%”换算，每笔约 0.25%–0.3%（`evals/replay/strategy-v2.md`）。
 - 用户给出的价位约束（失效位、最高买入价、风险预算）照用，在计划卡里写明“来自用户”；你认为不合理时可以说明理由，但不要擅自改掉。
 - 持有期上限：1–120 个日历日。用户没说就按催化剂的验证时间定（例如“到下一次财报后一周”），写明理由。
 - **历史回放**（任务写明“历史回放模式：数据截至 {日期}”）：带 `as_of` 参数的数据工具都传同一个日期；计划工具由会话的回放设置自动限定；保存时传 `replay_as_of`；不得使用你对该日期之后事件的记忆；联网检索只采用发布时间不晚于该日纽约 23:59 的报道；不要读仓库的 `evals/`、`.local/`、`docs/`；读 `product/skills/` 与 `product/references/` 不受限制。
 
-## 模板：催化事件（L1 唯一模板）
+## 模板：先选一个
 
-适用：最近 20 个交易日内有一个可核实的公司催化事件——财报与指引、重大合同或产品、并购、监管批准、管理层重大变动等——并且你认为市场对它的反应不足或方向错了。
+### 催化事件（`catalyst_event`）
+适用：最近 20 个交易日内有一个可核实的公司催化事件——财报与指引、重大合同或产品、并购、监管批准、管理层重大变动等——并且你认为市场对它的反应不足或方向错了。失效位、成交区间、持有期都由你按本案定。
+
+### 财报后跟随（`earnings_follow`，策略 v2 的买入规则 S1a）
+适用：最近一次业绩公告（8-K 2.02）之后的**第一个交易日**（D0），个股涨幅减去所属板块 ETF 同日涨幅 ≥ +5 个百分点；盘后公告的 D0 是下一交易日，盘前公告就是当天。**先调 `earnings_follow_levels(ticker)`**：只有 `qualifies=true` 且 `d0_is_last_session=true`（D0 就是最近一个收盘日、下一个开盘还没到）才用这个模板；`qualifies=false` 不用，已过 D0 的下一开盘则写明“错过入场时点”，改用催化事件模板或记 `not_formed`。
+- **证据层次，要写进计划卡**：历史 2019–2025 是弱证据（统一止损口径比随机入场高约 +0.39R，按月聚类 t 1.5）；2026-07～11 窗口 18 笔平均 −0.11R。**这不是被证实的优势**。
+- **入场**：D0 之后的第一个开盘；`entry_ref` 照抄工具的 `entry_ref`（D0 收盘），`entry_valid_sessions` 取 1–2，区间宽度照第 7 步的跳空规则。
+- **价格失效位**：照抄工具的 `stop_bounded`：D0 最低价，限制在参考价下方 1–4 个日波动之间（阶段 A 的定义）。卡里写明 `stop_raw`、`bound_applied` 与 `stop_bounded`；不要自己改这个价。区间下沿 `lo` 必须高于它。
+- **硬止损**（结算自动执行，不用你算）：成交后，盘中跌到成交价下方 2R 立即离场；开盘就在那之下则按开盘价离场。收盘失效位照常生效。
+- **持有期上限**：87 个日历日（约 60 个交易日）。持有中遇到下一次财报照常持有；跌破平台本身不是离场理由（策略 v2 ②④）。
+- **同一板块最多 3 个**：进行中的计划里，所属板块 ETF 相同的已有 3 个，就记 `wait`（理由“同板块已满 3 个”），不新建。
+- 论点、放弃理由的事实、持有依据照常必填。论点可以就是“财报后的重新定价还没走完”，但放弃事实必须具体，例如“下次 10-Q 中收入低于本次指引下限”“出现 8-K 4.02”。
 
 ## 三种结果
 | 结果 | 条件 | 怎么记 |
@@ -42,7 +53,7 @@ description: 交易计划（纸面，L1 只做“催化事件”模板）：用�
 
 ## 步骤（目标 10 分钟内，工具调用约 10–20 次）
 
-1. **已有计划与等待**：`list_trade_plans(ticker)`。同一只股票已有进行中的计划时，不新建：告诉用户先用 `plan-review` 复核或离场。`waiting` 里有这只股票时，这次就是重看：先读原 reason，逐条核对当时写的放弃条件与重做条件，在新记录里写明哪条满足、哪条没有；不要当作第一次看。进行中的计划已有 8 个时，这次机会用 `save_plan_candidate(outcome=wait, reason="进行中计划已满 8 个", recheck_on=…)` 记下，再告诉用户可以先复核已有计划。
+1. **已有计划与等待**：`list_trade_plans(ticker)`；用 `earnings_follow` 时，再不带 ticker 调一次 `list_trade_plans`，数一数与本股同一板块 ETF 的进行中计划（板块 ETF 用 `get_market_context` 或 `classify_decision_event` 给出的映射）。同一只股票已有进行中的计划时，不新建：告诉用户先用 `plan-review` 复核或离场。`waiting` 里有这只股票时，这次就是重看：先读原 reason，逐条核对当时写的放弃条件与重做条件，在新记录里写明哪条满足、哪条没有；不要当作第一次看。进行中的计划已有 8 个时，这次机会用 `save_plan_candidate(outcome=wait, reason="进行中计划已满 8 个", recheck_on=…)` 记下，再告诉用户可以先复核已有计划。
 2. **催化事件**：`list_filings`（最近 30 天的 8-K、10-Q/10-K）、`get_filing_text` 读关键段落；`get_news_history`（回放）或联网检索补报道。写清：事件是什么、哪天公开、具体数字（例如指引上调到多少）、来源。
    **申报惯例核对**（论点依赖财报可信度、或近期有调查与管理层变动时必做）：比较最近两次业绩 8-K 与对应 10-Q/10-K 的提交日；查本期 10-Q/10-K 是否已交、有没有 NT 10-Q/NT 10-K、有没有 8-K 4.02（以往报表不再可靠）。写明查询时点、法定截止日（大型加速申报公司季报为季末后 40 天，年报 60 天；NT 可再延 5 天/15 天）和已知原因；原因未披露就写“未知”，不要推断成坏消息。
 3. **大盘与板块**：`get_market_context`，记 SPY、板块 ETF、VIX 的 5 日与 20 日变化；`classify_decision_event` 只作背景（有没有偏离事件），不决定窗口。
@@ -71,7 +82,7 @@ description: 交易计划（纸面，L1 只做“催化事件”模板）：用�
 ```
 # {TICKER} · 交易计划（纸面）· {信息截止日期}
 把握程度：{低/中/高}——{一句原因}
-模板：催化事件｜入场参考 {entry_ref}，允许成交 {lo}–{hi}（限价挂单，有效 {n} 个交易日）｜计划 {shares} 股｜预算亏损 {r0} 美元（1R）｜持有期上限 {N} 天
+模板：{催化事件/财报后跟随}｜入场参考 {entry_ref}，允许成交 {lo}–{hi}（限价挂单，有效 {n} 个交易日）｜计划 {shares} 股｜预算亏损 {r0} 美元（1R）｜持有期上限 {N} 天
 
 ## 论点
 {一句话论点}
@@ -101,7 +112,7 @@ description: 交易计划（纸面，L1 只做“催化事件”模板）：用�
 
 ## 保存参数
 
-`save_trade_plan` 你提供：`ticker`、`template="catalyst_event"`、`thesis`（一行）、`market_misread`、`catalyst`、`abandon_facts`（`[{document, fact}]`）、`price_invalidation`、`entry_ref`、`entry_band`、`entry_valid_sessions`、`risk_budget`、`hold_basis`、`review_dates`、`horizon_cap_days`、`report_markdown`（完整计划卡）、`model`、`host`；回放时加 `replay_as_of`。
+`save_trade_plan` 你提供：`ticker`、`template`（`"catalyst_event"` 或 `"earnings_follow"`）、`thesis`（一行）、`market_misread`、`catalyst`、`abandon_facts`（`[{document, fact}]`）、`price_invalidation`、`entry_ref`、`entry_band`、`entry_valid_sessions`、`risk_budget`、`hold_basis`、`review_dates`、`horizon_cap_days`、`report_markdown`（完整计划卡）、`model`、`host`；回放时加 `replay_as_of`。
 
 **不要**传 `plan_id`、`frozen_at`、`shares_planned`、`r0`、`code_version` 等生成字段，传了会被拒收。
 

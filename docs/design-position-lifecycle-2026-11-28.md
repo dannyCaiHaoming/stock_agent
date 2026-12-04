@@ -1,6 +1,6 @@
 # Design：交易计划生命周期顾问（2026-11-28）
 
-状态：**已确认**（2026-11-28，§8 已由用户回答）。L1 已实现，三个固定用例通过，真实前瞻用例待用户；见 `fucxxx-codex-spec/designs/position-lifecycle.md`。2026-11-30 用户停止 Decision-First 的 P1 验收与 P2，见 §4。2026-12-03 起 L 阶段的策略证据复核与改进为 MVP R1，见 `fucxxx-codex-spec/designs/strategy-review.md`（策略 v2：`evals/replay/strategy-v2.md`）。
+状态：**已确认**（2026-11-28，§8 已由用户回答）。L1 已实现，三个固定用例通过，真实前瞻用例（NVDA）待做；见 `fucxxx-codex-spec/designs/position-lifecycle.md`。2026-11-30 用户停止 Decision-First 的 P1 验收与 P2，见 §4。11-30 至 12-03 的策略研究与 MVP R1 见 §5.1。
 
 来源：
 - 用户 2026-11-28 的方向反馈：不想无上限地继续回测扫描；不要“纯量化因子控制买卖”的机械系统；认同优秀选手的核心是“多赚少亏”而不是胜率；希望在现有 Agent 基座上改造。
@@ -183,6 +183,24 @@
 | **L3 经济价值** | 事先登记：同机会、同入场、同初始仓位的持有对照与简单退出对照，扣费后配对净值差；真实账户另报采纳率与成交偏差 | 先写最小有用差异，再用 L2 配对差的波动与同周相关估算样本量和预算 | 由登记文件定 | 预算达不到所需精度：停在“行为工具”；到期区间仍跨零与最小有用差异：报告“证据不足”，不延长收样 |
 
 L1 的子设计与实施 plan 在用户回答 §8 后写入 `fucxxx-codex-spec/designs/position-lifecycle.md` 与 `plans/position-lifecycle-impl.md`。
+
+### 5.1 L 阶段策略研究（2026-11-30～12-03）
+
+L1 实现后，用户要求把 L 阶段当作优化循环：按“数据 → 分析 → 判断 → 执行”逐层找能让“少亏多赚”的因子，先归因再改；Agent 负责判断，Python 只做数据与计算。每个检验运行前登记，结果文件在 `evals/replay/<目录>/`，产生代码快照在 `evals/replay/lab/`。
+
+| 日期 | 检验 | 结论 | 位置 |
+| --- | --- | --- | --- |
+| 11-30 | 生命周期历史回放两批（12 + 9 个） | 亏损截在约 1R；照计划 −0.94R、持有 −14.91R（第二批）；复核首次产生差异；效果方向偏负、无结论 | `evals/replay/lifecycle-2026h2/` |
+| 11-30～12-01 | 匿名回测第 0 步（抹掉公司名的历史回测） | 模型靠数字形状与宏观组合认出公司与年份，藏不住；停止这条路 | `evals/replay/anon-backtest/` |
+| 12-01 | 记忆测试 + 2026 下半年节点回放（10 只、41 个节点） | Sonnet 5.5 不记得 2026-07 以后；照计划 −12.51R、持有 −22.18R；19 次复核全判论点不变 | `evals/replay/node-2026h2/` |
+| 12-01 | 阶段 A 策略骨架（不用模型，2019–2025） | 只有 S1a 财报大涨后跟随好于随机入场；拿 60 天优于 20 天；保本上移降低收益 | `evals/replay/strategy-skeleton/` |
+| 12-01 | 阶段 B 与确认轮（Agent 在窗口事件上挑选与定仓位） | 挑选、仓位信号在 87 个新事件上都没复现，按偶然处理 | `evals/replay/strategy-b/` |
+| 12-01 | 大盘趋势过滤 | 三个过滤器都未达标 | `evals/replay/strategy-skeleton/results-market-filter.md` |
+| 12-03 | 市场与宏观节点 M1–M3 | 都未达标 | `evals/replay/market-nodes/` |
+| 12-03 | 复盘与 MVP R1（八个方向） | 只有组合上限被采用；形成策略 v2 与前瞻 v2 | `fucxxx-codex-spec/designs/strategy-review.md`、`evals/replay/strategy-v2.md` |
+| 12-03 起 | 前瞻节点清单（v1 → v2） | 每个交易日扫描、纸面两本账；2027-03-31 起每季度评估 | `evals/forward/node-watch/` |
+
+**当前结论**：策略 v2 没有被证实的优势。S1a 只有弱证据；Agent 的判断都还没通过检验，全部放进前瞻观察。L1 的计划与复核工具仍是用户入口，2026-12-04 已与策略 v2 对齐：新增“财报后跟随”模板（带混合止损）、默认风险 0.3%、复核默认不上移止损（`fucxxx-codex-spec/designs/repo-hygiene.md` 第 9 项）。
 
 ---
 

@@ -13,6 +13,7 @@
 - 入口 Skill：`stock-research`；数据与计算：stock-data MCP（免费来源 SEC EDGAR、Yahoo）。
 - 报告与决策记录保存在仓库内已忽略的 `.local/data/`（可用 `STOCK_AGENT_DATA_DIR` 修改），不进入 git。
 - 开发调试：`scripts/dev-research.sh <claude|codex> <TICKER> [--model M]`，产物在 `.local/runs/`。
+- 想买一只股票：说“我想买 TICKER”，走 `trade-plan` 写计划；之后用 `plan-review` 复核，`scripts/score-plans.py` 结算（纸面）。
 - 开发路线与进度：[docs/roadmap.md](docs/roadmap.md)。旧版本完整内容见 git tag `pre-slim-20261012`。
 
 ## 目录
@@ -31,6 +32,18 @@
 | `evals/` | 历史回放、信号统计、前瞻账本 |
 | `docs/data/` | 数据源目录、免费源能力矩阵、SDK 契约、Tiger 只读边界 |
 | `archive/` | 只读参考：历史规格、未完成需求、旧角色与流程文档 |
+
+## 文档地图
+
+| 想知道 | 看哪里 |
+|---|---|
+| 现在做到哪、下一步 | [fucxxx-codex-spec/handoff.md](fucxxx-codex-spec/handoff.md) |
+| 路线与阶段 | [docs/roadmap.md](docs/roadmap.md)（历史在 [roadmap-history.md](docs/roadmap-history.md)） |
+| 当前总设计 | [docs/design-position-lifecycle-2026-11-28.md](docs/design-position-lifecycle-2026-11-28.md)；各 MVP 子设计在 [fucxxx-codex-spec/designs/](fucxxx-codex-spec/designs/) |
+| 分析与复盘 | [docs/analysis/](docs/analysis/) |
+| 当前策略与证据 | [evals/replay/strategy-v2.md](evals/replay/strategy-v2.md)；检验代码快照 [evals/replay/lab/](evals/replay/lab/) |
+| 前瞻记录 | [evals/forward/](evals/forward/)（节点清单 `node-watch/`） |
+| 数据源与缺口 | [docs/data/](docs/data/) |
 
 ## 安装
 

@@ -17,7 +17,7 @@
 
 最终收尾：本Change已同步且归档，限定实现提交`05905dc`已推送origin/main，五类义务5/5完成。下面保留批准/归档准备时的事实截面，其收尾现已执行完毕；来源覆盖不因归档升级。
 
-最终第十三批`eight-dimension-readable-results-20261001.wN788G/run`使用同8835事实/2026-09-28截止点，正常8子/1父、8SAVED，八维最低内容独立8/8 PASS：技术/市场多窗口计算正确消费，基本面财季/累计利润现金流及一次性处置解释正确，同行业务与经营比较、Moomoo宏观代表观测、广度/代理、机构两期/内部人、同合约期权报价/五Greeks/IV/OI/规模及许可Morningstar正反章节与当批上游关系均已消费。没有借旧PASS、改来源或将受限状态升级COMPLETE。最终人工完成批准已取得，四份主规格已同步，限定实现发布及归档收尾沿批准执行；具体原文/工具/三类hash和真实限制见[验收记录](../../reviews/development/complete-eight-dimension-source-consumption-acceptance.md)。后续来源表中的日期行仍是各次原采集/研究截面，不覆盖本次消费结果。
+最终第十三批`eight-dimension-readable-results-20261001.wN788G/run`使用同8835事实/2026-09-28截止点，正常8子/1父、8SAVED，八维最低内容独立8/8 PASS：技术/市场多窗口计算正确消费，基本面财季/累计利润现金流及一次性处置解释正确，同行业务与经营比较、Moomoo宏观代表观测、广度/代理、机构两期/内部人、同合约期权报价/五Greeks/IV/OI/规模及许可Morningstar正反章节与当批上游关系均已消费。没有借旧PASS、改来源或将受限状态升级COMPLETE。最终人工完成批准已取得，四份主规格已同步，限定实现发布及归档收尾沿批准执行；具体原文/工具/三类hash和真实限制见验收记录（已随 2026-10-12 瘦身删除，见 git tag `pre-slim-20261012`）。后续来源表中的日期行仍是各次原采集/研究截面，不覆盖本次消费结果。
 
 ### 2026-10-01 历史过程截面（由上方最终核对承接）
 
@@ -44,7 +44,7 @@
 | 期权 | `host-v2` 解释代表合约 bid/ask、OpenD OI/IV/Greeks、跨来源与时点限制 | 非同步快照，不提供主动方向或逐合约历史 |
 | Morningstar章节 | `table-unit-ready` 与最新定点研报均已查询并引用许可章节、作者观点与估值，公开标题线索仍为 `LEAD_ONLY` | 许可章节不是独立全文；最新研报多来源主张仍有无收据金额改写，内容复核 FAIL |
 
-上述 `host-v2` 与两轮定点使用相同冻结 Gate，但执行、依赖报告及交付版本不同，不可视为同批结果。最新定点已完成独立只读内容复核且判 FAIL；Change 最终复核和人工完成批准仍未取得。路径/hash、成本与查询证据见[验收记录](../../reviews/development/complete-eight-dimension-source-consumption-acceptance.md)。
+上述 `host-v2` 与两轮定点使用相同冻结 Gate，但执行、依赖报告及交付版本不同，不可视为同批结果。最新定点已完成独立只读内容复核且判 FAIL；Change 最终复核和人工完成批准仍未取得。路径/hash、成本与查询证据见验收记录（已随 2026-10-12 瘦身删除，见 git tag `pre-slim-20261012`）。
 
 ### 来源契约与历次验证记录
 
@@ -68,7 +68,7 @@
 | 机构持仓/内部人披露 | SEC Forms 3/4/5；Moomoo 供应商机构汇总 | 完整 SEC 13F 聚合仍未接入 | 免费；SEC 需合规 User-Agent；OpenD 需本机 Quote 权限 | 交易日、accepted 公开时点、供应商更新、获取时间与季度标签分别保留；未结束季标 provisional | SEC 原始披露与供应商汇总分层冻结，不作拆股回溯调整 | SEC 每发行人最新 1 份 Form 3/4/5；OpenD 机构至多三页，内部人各方法至多三页 | `SOURCE_AND_GATE_VERIFIED_PARTIAL`：2026-09-27 MRVL 有 Q1/Q2 已结束及 Q3 provisional 的供应商机构汇总 50 条，内部人 78 条；正式 Ownership 报告只引用内部人/SEC Form 4，机构两期未被 Agent 消费。已定点修补该任务的受限计算权限，真实研究仍待验证；供应商变化不等于完整 13F 或资金方向。 |
 | 期权链快照/资金代理 | Yahoo Finance 已选期权链 | 对同一已选标准合约，Moomoo OpenD 只补缺失动态字段；Yahoo 失败时才独立回退 | 免费、Quote 权限受 OpenD 限制；非正式 SLA | 各源快照/last trade/获取时点分别保留，IV 统一小数口径 | 不承诺逐合约历史 OI、成交方向或真实资金流 | 最多三到期日、48 合约；OpenD 静态映射最多三请求、动态快照一次 | `RESEARCH_VALIDATED_PARTIAL`：2026-09-27 MRVL 的 48 个 Yahoo 已选合约映射到 OpenD 动态快照，48 条 Greeks 与乘数事实进入 Gate；正式 Options 报告实际查询/引用部分 Greeks 与标的波动，仍为 `LOW_CONFIDENCE/PARTIAL`。它不等于合约级历史结构或资金方向，单快照不得推断主动买卖。 |
 
-2026-09-28 的同一 MRVL Gate 新八维运行仅保存 3/8 份报告：Options 对报价、Greeks 和单位限制的解释比上轮具体；Market 虽保存报告，却未解释广度实值；Ownership 仍未消费 Q1/Q2 机构比较。技术、基本面、行业、宏观的草稿被引用校验拒绝，研报依赖基本面而未派发。新增计算收据和一次同会话纠错仅通过零模型检查，不能把来源已准入、阶段 `PASSED` 或模拟报告当成真实八维研究完成。详情见 [本 Change 验收记录](../../reviews/development/complete-eight-dimension-source-consumption-acceptance.md)。
+2026-09-28 的同一 MRVL Gate 新八维运行仅保存 3/8 份报告：Options 对报价、Greeks 和单位限制的解释比上轮具体；Market 虽保存报告，却未解释广度实值；Ownership 仍未消费 Q1/Q2 机构比较。技术、基本面、行业、宏观的草稿被引用校验拒绝，研报依赖基本面而未派发。新增计算收据和一次同会话纠错仅通过零模型检查，不能把来源已准入、阶段 `PASSED` 或模拟报告当成真实八维研究完成。详情见 本 Change 验收记录（已随 2026-10-12 瘦身删除，见 git tag `pre-slim-20261012`）。
 
 ## 状态定义
 

@@ -104,3 +104,45 @@ def classify_decision_event(ticker: str, as_of: str | None = None, lookback_sess
                      "as_of. horizon_days is fixed by group, not chosen.",
         },
     }
+
+
+def earnings_follow_levels(ticker: str, as_of: str | None = None) -> dict[str, Any]:
+    """Entry condition and invalidation level of the earnings_follow template at the last completed session."""
+    ticker = data_tools._ticker(ticker).replace(".", "-")
+    cutoff_ny = _cutoff(as_of).astimezone(NEW_YORK)
+    last_day = cutoff_ny.date() if cutoff_ny.time() >= dtime(16, 0) else cutoff_ny.date() - timedelta(days=1)
+    last_complete, end = last_day.isoformat(), cutoff_ny.date().isoformat()
+    start = str(int(end[:4]) - 3) + end[4:]
+    benchmark, benchmark_source = _benchmark_with_source(ticker)
+    head = {"ticker": ticker, "benchmark": benchmark, "benchmark_source": benchmark_source}
+    if benchmark == de.NO_SECTOR:
+        return {**head, "eligible": False, "reason": de.NO_SECTOR}
+    result = data_tools.get_price_history(ticker, start=start, end=end, as_of=as_of, max_rows=1200)
+    rows = result["rows"]
+    if result.get("last_row_incomplete_session") and rows:
+        rows = rows[:-1]
+    rows = [r for r in rows if r[0] <= last_complete and (r[5] or r[4])]
+    closes = {r[0]: float(r[5] or r[4]) for r in rows}
+    # same basis as the adjusted close: scale the raw low by adj_close / close
+    lows = {r[0]: float(r[3]) * float(r[5] or r[4]) / float(r[4]) for r in rows if r[3] and r[4]}
+    dates = sorted(closes)
+    if len(dates) < 2:
+        raise DataToolError("HISTORY_TOO_SHORT: needs prices")
+    bench, bench_prov = _closes(benchmark, start, end, as_of, last_complete)
+    filings = data_tools.list_filings(ticker, forms=["8-K"], limit=FILINGS_LIMIT, as_of=as_of)
+    earnings = [{"accession": row[0],
+                 "accepted_ny": parse_timestamp(row[3]).astimezone(NEW_YORK).strftime("%Y-%m-%dT%H:%M")}
+                for row in filings["rows"] if "2.02" in (row[5] or "").split(",")]
+    out = de.earnings_follow(dates, closes, lows, bench, earnings)
+    inputs = [result["provenance"], bench_prov, filings["provenance"]]
+    return {
+        **head, "as_of": dates[-1], **out,
+        "provenance": {
+            "source_id": "earnings-follow-v1", "as_of": dates[-1], "retrieved_at": iso_utc(datetime.now(UTC)),
+            "inputs": [{k: p.get(k) for k in ("source_id", "as_of", "retrieved_at")} for p in inputs],
+            "notes": "Phase A S1a definition. D0 per EDGAR acceptance time of the latest Item 2.02 8-K within 120 "
+                     "sessions; reaction = D0 excess vs sector ETF, qualifies at >= +5%; sigma = stdev of 20 daily "
+                     "returns to D0; stop = D0 low bounded to [1, 4] sigma of the D0 close; lows scaled to the "
+                     "adjusted-close basis. Only qualifies and d0_is_last_session allow next-open entry.",
+        },
+    }

@@ -42,7 +42,8 @@ from product.mcp import data_tools  # noqa: E402
 PLANS = REPO / ".local" / "data" / "trade_plans.jsonl"
 REFERENCE_CALENDAR = "SPY"
 LINE_LABELS = {"plan": "照计划", "hold": "持有对照", "simple_exit": "简单退出对照"}
-REASON_LABELS = {"fill": "成交", "stop": "止损", "review": "复核", "cap": "cap", "value": "估值（未实现）"}
+REASON_LABELS = {"fill": "成交", "stop": "止损", "hard_stop": "硬止损", "review": "复核", "cap": "cap",
+                 "value": "估值（未实现）"}
 
 
 def last_complete_day(now: datetime | None = None) -> str:
@@ -171,6 +172,8 @@ def leg_note(leg: dict, fill: dict | None = None) -> str:
         return f"收盘 {leg['trigger_close']:g} 在 {leg['trigger_date']} ≤ 失效价 {leg['stop']:g}，次日开盘卖出"
     if leg["reason"] == "review":
         return f"复核 {leg['review_id']}" if leg.get("review_id") else "复核"
+    if leg["reason"] == "hard_stop":
+        return "earnings_follow 硬止损（成交价下方 2R）：开盘在其下方按开盘价、否则盘中触及按硬止损价，全部卖出"
     if leg["reason"] == "cap":
         return "cap 日收盘离场"
     if leg["reason"] == "value":
@@ -371,6 +374,8 @@ def score(rows: list[dict], as_of: str, book: PriceBook | None = None, source: s
            "（成交方式“限价上限”），开盘低于下限不追低、开盘高于上限未触及则当日不成交，顺延；成交前任一日收盘 ≤ 初始失效价则挂单取消"
            "（cancelled_stop_before_fill）；有效期内未成交 = unfilled；R0 不随实际成交价改变。"
            "成交后止损 = 收盘 ≤ 当时有效失效价（从成交日收盘起查）、次日开盘全部卖出；"
+           "earnings_follow 模板另有硬止损（照计划与简单退出两条线）：价位 = 成交价 − 2 ×（成交价 − 初始失效价），"
+           "开盘在其下方按开盘价、否则当日最低价触及按该价全部卖出；"
            "复核与修订按其有效时间之后的开盘/收盘生效；cap 到期（as_of >= cap_date）按 cap 日收盘离场，否则按 as_of 前最后收盘估值（未实现）；"
            "第一个可成交开盘已晚于 cap_date 的计划记 expired_unfilled",
            f"- 成本：每笔成交额 × 10 bp，买卖各算一次，估值不算卖出成本；R = 净损益 / R0",

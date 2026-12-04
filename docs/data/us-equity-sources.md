@@ -19,7 +19,7 @@
 
 最新批准选型：NASDAQ screener 股票池、Yahoo/yfinance 主行情、东方财富/AKShare 受控备用、SEC 披露。后文单源、暂停与旧进度段落均是历史，不能覆盖此选型，也不能证明当前主备入口已经接通。
 
-最新 apply 已接入 NASDAQ 目录、主备采集、来源选择冻结与 `live-us-equity/3.0.0` 运行锁；见 [新版使用说明](../product/us-equity-live-advisory.md) 和 [拓扑版本接缝记录](../../reviews/development/live-topology-v3-verification.md)。这些是确定性实现与合成测试证明，本轮没有请求真实目录或行情。HTTP 200 与个人开发批准均不能替代当前 Specs 要求的来源准入依据。
+最新 apply 已接入 NASDAQ 目录、主备采集、来源选择冻结与 `live-us-equity/3.0.0` 运行锁；见 [新版使用说明](../../archive/docs/us-equity-live-advisory.md) 和 拓扑版本接缝记录（已随 2026-10-12 瘦身删除，见 git tag `pre-slim-20261012`）。这些是确定性实现与合成测试证明，本轮没有请求真实目录或行情。HTTP 200 与个人开发批准均不能替代当前 Specs 要求的来源准入依据。
 
 | source_id | 本次核对 / 缺口 | as_of / retrieved_at |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ NASDAQ 请求默认单页、至多 200 行，显式预算内分页；20 秒、2 
 
 ## 2026-09-10 历史：东方财富选型及准入复核
 
-唯一行情选型为东方财富（client=AKShare 1.18.94），SEC 披露不变。下方 Yahoo 选型、依赖和测试段落均为历史，不作为当前来源或回退依据。当前 live 依赖已经迁移；见 [适配记录](eastmoney-adapter-progress.md)。
+唯一行情选型为东方财富（client=AKShare 1.18.94），SEC 披露不变。下方 Yahoo 选型、依赖和测试段落均为历史，不作为当前来源或回退依据。当前 live 依赖已经迁移；见 适配记录（已随 2026-10-12 瘦身删除，见 git tag `pre-slim-20261012`）。
 
 本次只读取公开文档，没有新增行情或身份 API 请求。正式状态仍为 `BLOCKED_PENDING_AUTHORIZATION`，不把试拉成功和用户选型批准当作上游许可。以下是工程准入判断，不是个人用途是否合法的法律结论。
 

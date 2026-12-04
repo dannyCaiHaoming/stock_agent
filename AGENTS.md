@@ -14,10 +14,10 @@
 - `product/deterministic/`：估值、市场/技术统计、组合指标与硬风险约束。
 - `product/mcp/live/`、`product/mcp/provenance.py`：SEC、NASDAQ、Yahoo、Eastmoney、宏观等只读数据源接入代码，供 MCP 工具复用（旧采集管线、OpenD 行情与期权接入已于 2026-11-11 移除，见 tag `pre-slim-20261012`）。
 - `product/intake/`：持仓截图/手工输入 → PortfolioDraft/Handoff v3。
-- `product/broker/tiger/`、`product/web/trades.py`：Tiger 只读账户快照与私人券商账本。
+- `product/broker/tiger/`：Tiger 只读账户快照与私人券商账本（阶段 3 暂缓）。
 - `product/trading_journal/`：个人交易日志、K 线标记与交易反思。
 - `product/runtime/`：仅剩被上述模块引用的 helper（hashing、schema_validation、monetary、single_stock_input）。
-- `evals/`：历史回放与对照实验（`replay/`）、信号与市场情境统计（`signals/`、`macro/`、`short/`、`news/`、`community/`）、前瞻账本（`forward/`）。评分脚本在 `scripts/score-forecasts.py`（完整研究）与 `scripts/score-group-forecasts.py`（组内排序）。
+- `evals/`：历史回放与对照实验（`replay/`）、信号与市场情境统计（`signals/`、`macro/`、`short/`、`news/`、`community/`）、前瞻账本（`forward/`，节点清单 `forward/node-watch/` 由 `scripts/forward-nodes.py` 生成）；策略研究线各检验的产生代码快照在 `replay/lab/`。评分脚本在 `scripts/score-forecasts.py`（完整研究）与 `scripts/score-group-forecasts.py`（组内排序）。
 - `tests/`：业务逻辑测试。
 - `archive/`：只读参考（历史规格、未完成需求、旧角色正文、旧流程文档），不参与开发、不被代码引用。
 
@@ -39,7 +39,7 @@
 Skill 入口：宿主已安装的 `fucxxx-codex-spec`（Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`；Codex `~/.codex/skills/fucxxx-codex-spec/SKILL.md`）。
 Skill 包根：各宿主的 skills 目录（`~/.claude/skills/`、`~/.codex/skills/`）。
 阶段能力入口：同包根（`fucxxx-codex-spec-init`／`-design`／`-plan`）。
-项目资料根：`fucxxx-codex-spec/`（`handoff.md`、`designs/`、`plans/`、`evidence/`）；总设计沿用 `docs/design-decision-first-2026-11-21.md`，路线沿用 `docs/roadmap.md`。
+项目资料根：`fucxxx-codex-spec/`（`handoff.md`、`designs/`、`plans/`、`evidence/`）；总设计为 `docs/design-position-lifecycle-2026-11-28.md`（前一路线 `docs/design-decision-first-2026-11-21.md` 已停止，保留存档），路线沿用 `docs/roadmap.md`，分析文档在 `docs/analysis/`。
 
 - 开始相关工作时读 Skill 所需内容，按任务选读 `fucxxx-codex-spec/handoff.md`、相关 design 和活动 plan；已有明确派单时直接读指定资料。执行与恢复方法以 Skill 为准。
 - 开发状态以 `fucxxx-codex-spec/handoff.md` 为准；`.handoff/`（context-handoff 插件）只是会话上下文快照，两者冲突时以前者和实际 git 状态为准。

@@ -1,11 +1,13 @@
 # MVP L1 验收记录（2026-11-28）
 
+> 2026-12-04：返工 1–5 的临时 plan 已移除，规则并入 [designs/position-lifecycle.md](../designs/position-lifecycle.md)，执行记录在 `evidence/position-lifecycle-h3.md`。
+
 依据：[designs/position-lifecycle.md](../designs/position-lifecycle.md)“验收”；plan [plans/position-lifecycle-impl.md](../plans/position-lifecycle-impl.md)。
 
 ## 实现与复核
 - 实现：H1 结算数学、H2 计划记录、H3 接入，由 Claude Sonnet 5.5 子 Agent 完成；证据见 `position-lifecycle-h1.md`、`-h2.md`、`-h3.md`（一开始误派给 Haiku 5.5，用户纠正后取消，Haiku 未写入任何文件）。
 - 两个 Skill（`trade-plan`、`plan-review`）由主会话写。
-- 代码复核：Codex `gpt-6.2-astra` 只读，12 条（5 高、5 中、2 低），全文 `.local/runs/lifecycle-design-20261128/astra-code-review.md`。按 [plans/position-lifecycle-rework1.md](../plans/position-lifecycle-rework1.md) 由两位 Sonnet 并行返工；#7（提前收市）按设计只做标记，其余均已改。返工后复查见下文“复查”。
+- 代码复核：Codex `gpt-6.2-astra` 只读，12 条（5 高、5 中、2 低），全文 `.local/runs/lifecycle-design-20261128/astra-code-review.md`。按 `plans/position-lifecycle-rework1.md` 由两位 Sonnet 并行返工；#7（提前收市）按设计只做标记，其余均已改。返工后复查见下文“复查”。
 - 主会话补改：`--seed-plans` 同时复制 `plan-reports/`（否则复核读不到原计划全文，完整性显示 missing）；Skill 按返工后的接口改写（复核第一步用 `view="thesis"`；名额满时记 wait；回放参数说明）。
 
 ## 离线测试（主会话实跑）
@@ -35,7 +37,7 @@
 ## 历史走查（2026-11-28，用户不想等 NVDA；Codex terra，10 次模型调用）
 选样规则（看结果前定）：PEAD v2 事件表中财报后超额 ≥ 8% 的事件，2025 与 2026-01~07 各按 sha256(信号日:代码) 升序取前 2 个，跳过已用于验收的 PL → IBM 2025-01-30、TER 2025-07-30、GS 2026-07-14、MRVL 2026-03-06。
 
-第一批（旧成交规则）：IBM `wait`（等 02-04 投资者日，写明放弃与重做条件）；TER、GS、MRVL 都成计划但**全部 unfilled**（区间 ±1–2%，只看第一个开盘）。据此做返工 3（限价挂单，见 [plans/position-lifecycle-rework3.md](../plans/position-lifecycle-rework3.md)），348 个测试通过，旧记录结算逐字不变。
+第一批（旧成交规则）：IBM `wait`（等 02-04 投资者日，写明放弃与重做条件）；TER、GS、MRVL 都成计划但**全部 unfilled**（区间 ±1–2%，只看第一个开盘）。据此做返工 3（限价挂单，见 `plans/position-lifecycle-rework3.md`），348 个测试通过，旧记录结算逐字不变。
 
 第二批（新规则，运行目录 `*-hist-plan2`、`*-hist-review`，结算 `.local/runs/l1-acceptance-20261128/hist2-*.md`）：
 
@@ -55,13 +57,13 @@
 
 ## 返工 4 与复查（2026-11-28，Codex 额度用完后全部改用 Claude）
 - astra 复查 3（返工 2、3，额度保护中断前写完）：2 高 3 中 1 低，`.local/runs/lifecycle-design-20261128/astra-recheck3.md`。
-- 返工 4（[plans/position-lifecycle-rework4.md](../plans/position-lifecycle-rework4.md)）由 **Opus 5.5（xhigh）** 实现：拆股先筛日期再解析、不可解析则不可结算；盘中缓存重取；成交前 EXIT 立即撤单；非交易日到期；`get_trade_plan(view="full")` 新增 Python 计算的 `position_status`；统一 `HISTORY_WRITE_CONFLICT`。开工时工作区已有被中断的 Sonnet 半成品（data_tools、plan_math），Opus 保留思路并修正 5 处。
+- 返工 4（`plans/position-lifecycle-rework4.md`）由 **Opus 5.5（xhigh）** 实现：拆股先筛日期再解析、不可解析则不可结算；盘中缓存重取；成交前 EXIT 立即撤单；非交易日到期；`get_trade_plan(view="full")` 新增 Python 计算的 `position_status`；统一 `HISTORY_WRITE_CONFLICT`。开工时工作区已有被中断的 Sonnet 半成品（data_tools、plan_math），Opus 保留思路并修正 5 处。
 - 独立只读复查由另一个 **Opus 5.5（xhigh）** 完成（代替 astra），`.local/runs/lifecycle-design-20261128/opus-review4.md`：无阻断 L1 的问题；astra 复查 3 的 6 条已修复或基本修复；MU、IBM、GS 结算从缓存原始数据独立手算一致。
 - 主会话按复查补改：重取遇网络异常（OSError、curl_cffi ConnectionError）也回退缓存并保留未完成标记（原来会直接抛出，比改前更差），补测试；plan-review “跌破”改为“收盘低于或等于”，查不到精确发布时间时不填、不编造。389 个测试通过。
 - 记为后续（不阻断 L1）：开盘前缓存的窗口永久缺末日行（共享工具，约 5,085 条缓存属此类，影响 key moments / technical_stats 的同日回放）；周末 cap 加周一缺价时状态短暂退回 pending；回放中“补写过去”的新计划不检查账本中已有的未来计划；position_status 的若干状态在 Skill 中未逐一说明；隔夜跳空均值让模型自己算（应由工具给出）；缓存缺失路径仍先写后解析；16:00 整点即视为收盘。
 
 ## 返工 5（2026-11-29，实跑前修补）
-- [plans/position-lifecycle-rework5.md](../plans/position-lifecycle-rework5.md)，Opus 5.5 实现：缓存观察时刻早于窗口末日收盘即重取一次（覆盖盘前、盘中、周线月线；先解析后写缓存；失败回退并标 `last_row_incomplete_session` 或 `last_session_missing`）；`technical_stats` 新增 `overnight_gap`（20 个已完成交易日 |开盘−前收盘|/前收盘 的均值、中位数与 `suggested_min_band_half_width_pct`）；`position_status` 意外异常记 `settle_error`，挂单中已有 EXIT 时说明撤单在途。
+- `plans/position-lifecycle-rework5.md`，Opus 5.5 实现：缓存观察时刻早于窗口末日收盘即重取一次（覆盖盘前、盘中、周线月线；先解析后写缓存；失败回退并标 `last_row_incomplete_session` 或 `last_session_missing`）；`technical_stats` 新增 `overnight_gap`（20 个已完成交易日 |开盘−前收盘|/前收盘 的均值、中位数与 `suggested_min_band_half_width_pct`）；`position_status` 意外异常记 `settle_error`，挂单中已有 EXIT 时说明撤单在途。
 - 主会话：trade-plan 改为照抄 `overnight_gap` 建议半宽；plan-review 按 `position_status` 状态说明各动作含义，已离场或挂单失效时仍存 EXIT 关闭记录（否则占着进行中的名额、同股无法重开）。
 - 另一个 Opus 5.5 只读复查（`.local/runs/lifecycle-design-20261128/opus-review5.md`）：可以提交，无阻断；Skill 两处文字问题已按建议改。417 个测试通过。
 - 注意：首次联网跑批量脚本时，约 4,100 个陈旧缓存 key 会各重下一次以补上末日行；已登记的历史评分若重算，数字可能有微小变化。
@@ -77,7 +79,7 @@
 ## 复查
 Codex `gpt-6.2-astra` 复查返工 1（`.local/runs/lifecycle-design-20261128/astra-recheck.md`）：12 条中 #3、#5、#8、#9、#11 已修复；#1、#2、#4、#6、#10、#12 部分修复；#7 达到约定的人工核对要求；另有 1 条新问题（回放当天无法记录选择）。A 的三线结算独立手算复现一致。
 
-返工 2（[plans/position-lifecycle-rework2.md](../plans/position-lifecycle-rework2.md)，Sonnet 5.5）：
+返工 2（`plans/position-lifecycle-rework2.md`，Sonnet 5.5）：
 - 拆股：`data_tools.get_price_history` 带 `as_of` 时只还原“截止之后、且不晚于响应获取日”的拆股（修掉“拆股前缓存被再乘一次”）；拆股比例无法解析 → 不可结算。这是共享行情工具的既有缺陷，常见情形结果不变，有回归测试。
 - 回放写入遇到截止后记录 → 统一 `HISTORY_WRITE_CONFLICT`，不透露未来动作；`published_at` 只接受 `YYYY-MM-DD` 或带时区的完整时间；到期且日历内无可成交开盘即 `expired_unfilled`；选择可与引用记录同一有效时刻；`--plan`/`--review` 回放提示与 Skill 一致。
 - #10 的“持有依据混入价格条件”：Skill 改为持有依据只写经营与消息事实，价格条件只写失效位（主会话）。未做字段拆分，已有计划不受影响。

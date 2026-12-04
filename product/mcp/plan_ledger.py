@@ -35,7 +35,8 @@ SCHEMA = "plan/v1"
 FILL_RULE = "limit_band_within_entry_valid_sessions"  # rework 3; old records carry next_regular_open_after_frozen_at
 STOP_RULE = "close_at_or_below_then_next_open"
 COST_BPS_PER_SIDE = 10
-TEMPLATES = ("catalyst_event",)
+TEMPLATES = ("catalyst_event", "earnings_follow")
+DEFAULT_RISK_BUDGET = 300
 CANDIDATE_OUTCOMES = ("wait", "not_formed")  # outcome=plan is written by save_trade_plan itself
 VIEWS = ("full", "thesis")
 VERDICTS = ("strengthened", "unchanged", "weakened", "broken", "insufficient")
@@ -405,7 +406,7 @@ def _read_report(record: dict[str, Any], rid: str) -> tuple[str | None, str]:
 
 # ---------------------------------------------------------------------------------------------- tools
 
-def size_trade_plan(entry_ref: float, price_invalidation: float, risk_budget: float = 1000) -> dict[str, Any]:
+def size_trade_plan(entry_ref: float, price_invalidation: float, risk_budget: float = DEFAULT_RISK_BUDGET) -> dict[str, Any]:
     """Risk arithmetic for a plan: {"risk_per_share", "shares", "r0"} (read-only, writes nothing)."""
     from product.deterministic.plan_math import PlanMathError, size_position
     try:
@@ -450,7 +451,7 @@ def save_plan_candidate(ticker: str, outcome: str, reason: str, replay_as_of: st
 def save_trade_plan(ticker: str, template: str, thesis: str, market_misread: str, catalyst: str,
                     abandon_facts: list[dict[str, str]], price_invalidation: float, entry_ref: float,
                     entry_band: list[float], hold_basis: str, review_dates: list[str], horizon_cap_days: int,
-                    report_markdown: str, risk_budget: float = 1000, replay_as_of: str | None = None,
+                    report_markdown: str, risk_budget: float = DEFAULT_RISK_BUDGET, replay_as_of: str | None = None,
                     host: str | None = None, model: str | None = None,
                     entry_valid_sessions: int = DEFAULT_ENTRY_VALID_SESSIONS, **extra: Any) -> dict[str, Any]:
     """Validate and freeze one plan/v1 record (plus its candidate row with outcome=plan). Returns the generated fields.

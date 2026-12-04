@@ -1075,6 +1075,78 @@ class WalkthroughRegressionTests(unittest.TestCase):
                    {"plan_minus_hold": {"usd": 2363.07, "r": 2.462}, "plan_minus_simple": {"usd": 0.0, "r": 0.0}})
 
 
+class HardStopTests(unittest.TestCase):
+    """earnings_follow: hard stop = fill - 2 x (fill - 95) = 100 - 10 = 90 on the plan and simple_exit lines only.
+    Legacy plan (no entry_valid_sessions): fills at the idx1 open 100; cap close idx5 = 105."""
+
+    LOW = [98, 99, 100, 101, 102, 103, 104, 105]
+
+    def go(self, template="earnings_follow", opens=OPEN, low=LOW, **kw):
+        plan = mk_plan() if template is None else mk_plan(template=template)
+        return run(opens=opens, plan=plan, low=low, **kw)
+
+    def test_intraday_low_sells_at_hard_stop_price(self):
+        low = list(self.LOW)
+        low[3] = 89                      # idx3 (3/5) low <= 90, open 102 above it
+        r = self.go(low=low)
+        self.assertEqual(r["hard_stop"], 90.0)
+        for name in ("plan", "simple_exit"):
+            self.assertEqual(legs(r["lines"][name]), [("2026-03-03", "buy", 100, 200, "fill"),
+                                                      ("2026-03-05", "sell", 90.0, 200, "hard_stop")], name)
+            self.assertEqual(r["lines"][name]["status"], "closed")
+        self.assertEqual(r["lines"]["plan"]["gross"], -2000.0)      # (90 - 100) x 200
+
+    def test_gap_open_below_hard_stop_sells_at_open(self):
+        opens = [99, 100, 101, 85, 84, 83, 82, 81]
+        low = [98, 99, 100, 84, 83, 82, 81, 80]
+        r = self.go(opens=opens, low=low)
+        self.assertEqual(legs(r["lines"]["plan"])[-1], ("2026-03-05", "sell", 85, 200, "hard_stop"))
+        self.assertEqual(legs(r["lines"]["simple_exit"])[-1], ("2026-03-05", "sell", 85, 200, "hard_stop"))
+
+    def test_fill_day_intraday_trigger(self):
+        low = list(self.LOW)
+        low[1] = 88                      # fill day low touches 90: fill assumed first, then stopped
+        r = self.go(low=low)
+        self.assertEqual(legs(r["lines"]["plan"]), [("2026-03-03", "buy", 100, 200, "fill"),
+                                                    ("2026-03-03", "sell", 90.0, 200, "hard_stop")])
+
+    def test_missing_low_skips_check_and_flags(self):
+        r = self.go(low=None)            # no lows at all: nothing can trigger
+        self.assertIn("missing_low", r["lines"]["plan"]["flags"])
+        self.assertEqual(legs(r["lines"]["plan"])[-1], ("2026-03-09", "sell", 105, 200, "cap"))
+        low = list(self.LOW)
+        low[3] = None                    # one missing day among valid lows: flagged, others still checked
+        r = self.go(low=low)
+        self.assertIn("missing_low", r["lines"]["plan"]["flags"])
+
+    def test_catalyst_event_and_legacy_records_unchanged(self):
+        low = list(self.LOW)
+        low[3] = 89
+        low[4] = 50                      # would trigger a hard stop twice over
+        base = self.go(template=None, low=low)
+        cat = self.go(template="catalyst_event", low=low)
+        self.assertEqual(base, cat)
+        self.assertNotIn("hard_stop", cat)
+        for name in ("plan", "hold", "simple_exit"):
+            self.assertNotIn("hard_stop", [g[4] for g in legs(cat["lines"][name])])
+            self.assertNotIn("missing_low", cat["lines"][name]["flags"])
+        self.assertEqual(legs(cat["lines"]["plan"])[-1], ("2026-03-09", "sell", 105, 200, "cap"))
+
+    def test_hold_line_has_no_hard_stop(self):
+        low = list(self.LOW)
+        low[3] = 89
+        r = self.go(low=low)
+        self.assertEqual(legs(r["lines"]["hold"])[-1], ("2026-03-09", "sell", 105, 200, "cap"))
+        self.assertNotIn("missing_low", r["lines"]["hold"]["flags"])
+
+    def test_revision_does_not_move_hard_stop(self):
+        low = list(self.LOW)
+        low[3] = 91                      # above 90: not triggered even though a revised stop is higher
+        r = self.go(low=low, revisions=[rev("2026-03-03T17:00:00-05:00", price_invalidation=98)])
+        self.assertEqual(r["hard_stop"], 90.0)
+        self.assertNotIn("hard_stop", [g[4] for g in legs(r["lines"]["plan"])])
+
+
 class InputValidationTests(unittest.TestCase):
     def test_errors_carry_codes(self):
         cases = [

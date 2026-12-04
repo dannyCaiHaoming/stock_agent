@@ -77,6 +77,11 @@ class LiveTlsTests(unittest.TestCase):
             with self.assertRaises(SecTransportError) as caught:
                 http_get("https://www.sec.gov/files/company_tickers_exchange.json", "x")
         self.assertEqual(caught.exception.details["category"], "NETWORK_ERROR")
+        session.get.side_effect = RequestException("SSL_connect: Connection closed abruptly", code=35)
+        with patch("product.mcp.live.sec_client._session", return_value=session):
+            with self.assertRaises(SecTransportError) as reset:
+                http_get("https://www.sec.gov/files/company_tickers_exchange.json", "x")
+        self.assertEqual(reset.exception.details["category"], "NETWORK_ERROR")
         with tempfile.TemporaryDirectory() as temp:
             send = Mock(side_effect=[caught.exception, Response(200, b"{}")])
             client = SecClient(SnapshotCache(Path(temp)), user_agent="synthetic contact@example.invalid", transport=send)

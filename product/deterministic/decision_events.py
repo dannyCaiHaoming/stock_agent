@@ -141,3 +141,64 @@ def classify(dates: Sequence[str], closes: Mapping[str, float], bench_closes: Ma
     return {"group": group, "horizon_days": HORIZON[group], "event_date": dates[event_index],
             "overlap": bool(e2c and e1c), "late_sessions": n - 1 - event_index, "b1_action": b1,
             "e2": strip(e2c), "e1": strip(e1c)}
+
+
+FOLLOW_RECENT = 120   # earnings_follow: D0 must be within the last 120 sessions
+FOLLOW_CUT = 0.05     # earnings_follow: D0 excess vs sector ETF at or above this qualifies
+SIGMA_WINDOW = 20     # daily returns up to and including D0
+
+
+def earnings_follow(dates: Sequence[str], closes: Mapping[str, float], lows: Mapping[str, float],
+                    bench_closes: Mapping[str, float], earnings: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Entry condition and invalidation level of the earnings_follow template (phase A S1a definition).
+
+    The latest earnings 8-K whose D0 is observed (D0 < len(dates)) and within the last 120 sessions:
+    reaction = D0 close / P close - 1 minus the same for the sector ETF; qualifies when reaction >= +5%.
+    sigma = population stdev of the 20 daily close returns ending at D0; entry_ref = D0 close;
+    stop_raw = D0 low; the distance entry_ref - stop_raw is bounded to [sigma, 4 sigma] x entry_ref;
+    hard_stop_preview = entry_ref - 2 x (entry_ref - stop_bounded). `lows` must be on the same price basis as `closes`.
+    Returns {eligible: False, reason} when nothing can be computed. Nothing after dates[-1] is read.
+    """
+    n = len(dates)
+    cands, seen = [], set()
+    for e in sorted(earnings, key=lambda x: x["accepted_ny"]):  # earliest acceptance first: 8-K/A duplicates dropped
+        loc = pead_d0(e["accepted_ny"], dates) if n else "empty"
+        if isinstance(loc, str):
+            continue
+        p, d0 = loc
+        if d0 >= n or d0 in seen:
+            continue
+        seen.add(d0)
+        cands.append((d0, p, e))
+    if not cands:
+        return {"eligible": False, "reason": "no_earnings"}
+    d0, p, e = max(cands, key=lambda c: c[0])
+    if d0 < n - FOLLOW_RECENT:
+        return {"eligible": False, "reason": "no_recent_earnings"}
+    dp, dd = dates[p], dates[d0]
+    base = {"accession": e.get("accession"), "accepted_ny": e["accepted_ny"], "d0": dd, "p_date": dp}
+    if (dp not in closes or dd not in closes or dp not in bench_closes or dd not in bench_closes
+            or dd not in lows or d0 < SIGMA_WINDOW):
+        return {"eligible": False, "reason": "missing_price", **base}
+    window = dates[d0 - SIGMA_WINDOW:d0 + 1]
+    if any(d not in closes for d in window):
+        return {"eligible": False, "reason": "missing_price", **base}
+    rets = [closes[window[k]] / closes[window[k - 1]] - 1 for k in range(1, len(window))]
+    sigma = statistics.pstdev(rets)
+    if not sigma:
+        return {"eligible": False, "reason": "missing_price", **base}
+    reaction = (closes[dd] / closes[dp] - 1) - (bench_closes[dd] / bench_closes[dp] - 1)
+    entry, low = closes[dd], lows[dd]
+    dist = entry - low
+    lo, hi = sigma * entry, 4 * sigma * entry
+    if dist < lo:
+        applied, dist = "widened_to_1sigma", lo
+    elif dist > hi:
+        applied, dist = "tightened_to_4sigma", hi
+    else:
+        applied = "none"
+    stop = entry - dist
+    return {"eligible": True, **base, "reaction_excess": round(reaction, 6), "qualifies": reaction >= FOLLOW_CUT,
+            "d0_is_last_session": d0 == n - 1, "entry_ref": round(entry, 4), "d0_low": round(low, 4),
+            "sigma": round(sigma, 4), "stop_raw": round(low, 4), "stop_bounded": round(stop, 4),
+            "bound_applied": applied, "hard_stop_preview": round(entry - 2 * (entry - stop), 4)}

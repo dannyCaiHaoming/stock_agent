@@ -123,12 +123,18 @@ def _leg(day: str, side: str, price: float, shares: int, reason: str, **extra: A
 
 def _run_line(dates: Sequence[str], opens: Sequence[float | None], closes: Sequence[float | None], i: int,
               shares: int, stop_at: Any, reviews: dict[int, list[tuple[str, str]]], cap_idx: int | None,
-              fill_price: float | None = None) -> dict[str, Any]:
+              fill_price: float | None = None, hard_stop: float | None = None,
+              lows: Sequence[float | None] | None = None) -> dict[str, Any]:
     """Walk one line from the fill day. `stop_at(d)` → stop in force for the close of day d (None: no stop rule);
     `reviews` maps execution-open index (> fill index) → [(action, review_id)] (REDUCE / EXIT only); `cap_idx` is
     the cap trading day or None when the cap has not been reached by as_of. `fill_price` defaults to the open of day i
     (a limit fill passes the limit). The stop check starts at the close of the fill day. Returns raw (unrounded) legs
-    and bookkeeping; money is computed by `_money`."""
+    and bookkeeping; money is computed by `_money`.
+
+    `hard_stop` (earnings_follow only; None = no such rule) with `lows`: after the scheduled exits of day d, a still
+    held position is sold in full at the open when d > i and open <= hard_stop (reason hard_stop), else at hard_stop
+    when the session low <= hard_stop (also on the fill day: the order of events inside the day is unknown, the fill is
+    assumed first, which is the conservative choice). A day without a low is not checked (flag missing_low)."""
     n = len(dates)
     if fill_price is None:
         fill_price = opens[i]
@@ -162,6 +168,21 @@ def _run_line(dates: Sequence[str], opens: Sequence[float | None], closes: Seque
                 end_idx = d
                 if held == 0:
                     break
+        # 1b. hard stop (earnings_follow): gap below at the open, else intraday low touching it
+        if hard_stop is not None:
+            o, lo_d = opens[d], (lows[d] if lows is not None else None)
+            if d > i and o is not None and o <= hard_stop:
+                legs.append(_leg(dates[d], "sell", o, held, "hard_stop"))
+                held = 0
+                end_idx = d
+                break
+            if lo_d is None:
+                flags.add("missing_low")
+            elif lo_d <= hard_stop:
+                legs.append(_leg(dates[d], "sell", hard_stop, held, "hard_stop"))
+                held = 0
+                end_idx = d
+                break
         # 2. close of day d, still held
         c = closes[d]
         if c is not None:
@@ -492,6 +513,14 @@ def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, a
         fill_info.update(index=i, date=dates[i], open=opens[i], price=fill_price, method=scan["method"])
     out["fill"] = fill_info
 
+    # earnings_follow: hard stop = fill price - 2 x (fill price - initial invalidation); revisions do not move it
+    hard_stop = None
+    if plan.get("template") == "earnings_follow":
+        base = fill_price if fill_price is not None else opens[i]
+        hard_stop = base - 2.0 * (base - stop0)
+    if hard_stop is not None:
+        out["hard_stop"] = hard_stop
+
     # cap trading day: only known once as_of has reached the cap calendar date
     cap_idx = None
     if as_of >= cap_date:
@@ -522,10 +551,12 @@ def settle(plan: dict, revisions: list[dict], reviews: list[dict], bars: Bars, a
     if cancelled:
         runs["plan"] = _empty_line("cancelled_before_fill", plan_flags)
     else:
-        runs["plan"] = _run_line(dates, opens, closes, i, shares, stop_in_force, by_idx, cap_idx, fill_price)
+        runs["plan"] = _run_line(dates, opens, closes, i, shares, stop_in_force, by_idx, cap_idx, fill_price,
+                                 hard_stop, lows)
         runs["plan"]["flags"] |= plan_flags
     runs["hold"] = _run_line(dates, opens, closes, i, shares, None, {}, cap_idx, fill_price)
-    runs["simple_exit"] = _run_line(dates, opens, closes, i, shares, lambda _d: stop0, {}, cap_idx, fill_price)
+    runs["simple_exit"] = _run_line(dates, opens, closes, i, shares, lambda _d: stop0, {}, cap_idx, fill_price,
+                                    hard_stop, lows)
     for ln in runs.values():
         ln["flags"] |= entry_flags
 
@@ -657,6 +688,8 @@ def position_snapshot(settled: dict, bars: Bars, r0: float, *, exit_review_saved
                  "method": (fill.get("method") or "open") if buy else None, "shares": buy["shares"] if buy else None},
         "remaining_shares": None, "last_close": None, "last_close_date": None,
         "unrealized_pnl": None, "unrealized_r": None, "flags": list(line["flags"]), "reason": None}
+    if "hard_stop" in settled:
+        out["hard_stop"] = settled["hard_stop"]
     for key in ("valid_sessions", "sessions_scanned"):
         if key in fill:
             out["fill"][key] = fill[key]

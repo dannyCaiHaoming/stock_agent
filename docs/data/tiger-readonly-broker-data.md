@@ -70,16 +70,7 @@ bash scripts/run-product-smoke.sh --tiger-readonly analyze \
   --cutoff 2026-09-23T23:59:59Z
 ```
 
-浏览器只读接入使用已有入口的可选参数：
-
-```bash
-python3 -m product.web.cli \
-  --memory-root /path/outside/repository/research-memory \
-  --trade-ledger /path/outside/repository/private-ledger \
-  --port 8765
-```
-
-`/trades` 刷新、筛选和版本切换只读取已保存 SQLite，不连接 Tiger、不刷新 Token、不调用模型，也不提供原始对象下载。未配置 `--trade-ledger` 时页面明确显示未配置，并且不会扫描默认路径。
+浏览器只读接入（`product.web`）对应模块已在 2026-10-12 瘦身与 2026-12-04 清理中删除，见 git tag `pre-slim-20261012`。
 
 ## Intake 与复盘边界
 

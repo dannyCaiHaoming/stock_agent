@@ -42,9 +42,9 @@ class FetchError(ValueError):
     pass
 
 
-# curl 错误码 → 既有分类；其余（含 18 正文不完整、52/56 连接被断开）归 NETWORK_ERROR，由 fetch 退避重试。
-CURL_CATEGORIES = {60: "TLS_CERTIFICATE_VERIFY_FAILED", 35: "TLS_ERROR", 6: "DNS_ERROR",
-                   7: "CONNECTION_REFUSED", 28: "TIMEOUT"}
+# curl 错误码 → 既有分类；只有证书校验失败（60）立即停止。其余归 NETWORK_ERROR 由 fetch 退避重试，包括：
+# 35 握手中连接被断开（SSL_ERROR_SYSCALL，网关重置或断网时常见）、18 正文不完整、52/56 连接被断开。
+CURL_CATEGORIES = {60: "TLS_CERTIFICATE_VERIFY_FAILED", 6: "DNS_ERROR", 7: "CONNECTION_REFUSED", 28: "TIMEOUT"}
 
 
 class SecTransportError(TimeoutError):

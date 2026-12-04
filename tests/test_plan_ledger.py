@@ -229,8 +229,22 @@ class SaveTests(LedgerCase):
         self.save(horizon_cap_days=120)
         self.save(horizon_cap_days=1, ticker="AMD")
 
-    def test_template_must_be_catalyst_event(self):
+    def test_template_must_be_known(self):
         self.refuse_plan("TEMPLATE_INVALID", template="trend_follow")
+
+    def test_earnings_follow_template_saves(self):
+        out = self.save(template="earnings_follow")
+        self.assertEqual(self.get(out["plan_id"])["plan"]["template"], "earnings_follow")
+
+    def test_default_risk_budget_is_300(self):
+        # risk/share = 100 - 90 = 10; floor(300 / 10) = 30 shares, r0 = 300
+        self.assertEqual(plan_ledger.DEFAULT_RISK_BUDGET, 300)
+        out = plan_ledger.size_trade_plan(100, 90)
+        self.assertEqual((out["shares"], out["r0"]), (30, 300))
+        args = plan_args()
+        del args["risk_budget"]
+        saved = plan_ledger.save_trade_plan(**args)
+        self.assertEqual((saved["shares_planned"], saved["r0"]), (30, 300))
 
     def test_text_and_dates_validated(self):
         self.refuse_plan("THESIS_MUST_BE_ONE_LINE", thesis="第一行\n第二行")
@@ -1229,8 +1243,9 @@ class EntryValidSessionsTests(LedgerCase):
 
 class SizeTests(LedgerCase):
     def test_size_trade_plan_passes_through(self):
-        out = plan_ledger.size_trade_plan(100, 90)  # default budget 1000: floor(1000 / 10) = 100 shares, r0 = 1000
-        self.assertEqual((out["risk_per_share"], out["shares"], out["r0"]), (10, 100, 1000))
+        # default budget 300 (0.3% of 100,000; strategy v2 ⑧, 2026-12-04): floor(300 / 10) = 30 shares, r0 = 300
+        out = plan_ledger.size_trade_plan(100, 90)
+        self.assertEqual((out["risk_per_share"], out["shares"], out["r0"]), (10, 30, 300))
         self.assertEqual(plan_ledger.size_trade_plan(100, 90, 1050)["shares"], 105)
         self.assertEqual(self.rows(), [])  # read-only
 
