@@ -1,84 +1,114 @@
 # 开发入口
 
-本仓库是仅供研究建议的股票研究 Agent Package。目标方向：Claude Code 原生能力（Skills、Subagents、MCP）承担研究、编排与交互；Python 只提供数据获取、确定性计算、输入校验与持久化。长期产品方向见 [PRODUCT.md](PRODUCT.md)。
+本仓库是只提供研究建议的美股研究 Agent Package。Claude Code、Codex 的原生能力（Skills、Subagents、MCP）负责研究、编排与交互；Python 只做数据获取、确定性计算、输入校验与持久化。
 
-默认用中文沟通和写文档；代码标识符、命令、路径与专业术语保留英文。
+- **当前形态**（2026-11-28 起）：交易计划生命周期顾问。进场前冻结论点、放弃事实、失效位与预算亏损，出现公开事件时复核，结束后按 R 结算。纸面、普通股多头。
+- **入口**：开发状态与下一步看 [fucxxx-codex-spec/handoff.md](fucxxx-codex-spec/handoff.md)；产品目标、架构与各 MVP 状态看总设计 [fucxxx-codex-spec/design.md](fucxxx-codex-spec/design.md)（§0 当前位置，§2 目标，§3.11 系统组成，§7 长期方向）；路线看 [docs/roadmap.md](docs/roadmap.md)；当前策略与证据看 [evals/replay/strategy-v2.md](evals/replay/strategy-v2.md)。
+- 默认用中文沟通和写文档；代码标识符、命令、路径与专业术语保留英文。
+
+## 常用命令
+
+- 环境：Python ≥ 3.11，用仓库内 `.venv/bin/python`。依赖见 `pyproject.toml`：联网数据装 `live`，MCP 装 `server`。
+- 全量测试：`.venv/bin/python -m unittest discover -s tests -t .`，约 1 分钟，必须 0 失败、0 错误。仓库不用 pytest。
+- 单个模块：`.venv/bin/python -m unittest tests.test_plan_math -v`。
+- 产品实跑与回放：`scripts/dev-research.sh <claude|codex> <TICKER> [--model M]`。
+  - 模式：`--plan "想法"`、`--review PLAN_ID`、`--decision` 等，用法见脚本头部。
+  - 默认模型：Codex `gpt-6.1-terra`（登记对照中它的消息面概率有排序能力，见 `evals/key-moments/news-review-prob-results-2026-11-14.md`；`gpt-6-luna` 只用于省额度的对照）；Claude Code `claude-haiku-5-5`。可用 `--model` 或 `STOCK_AGENT_CLAUDE_MODEL`、`STOCK_AGENT_CODEX_MODEL` 覆盖。
+  - 调试与批量回放优先用 Codex，Claude Code 额度留给交互开发。
+  - 产品运行不加载本文件与 CLAUDE.md。
+- 计划结算：`scripts/score-plans.py [--as-of YYYY-MM-DD]`。前瞻扫描：`scripts/forward-nodes.py daily`（每个交易日由定时任务运行）。
+- MCP server：`product/mcp/server.py`，注册在 `.mcp.json` 与 `.codex/config.toml` 的 `stock_data`。
 
 ## 目录
 
-- `product/skills/`：当前启用的研究 Skills（`stock-research` 入口、`research-standards`、`company-fundamentals`、`valuation`、`peer-comparison`、`macro-market-context`、`technical-structure`、`skeptic-review`、`investment-decision`；交易计划生命周期的 `trade-plan`（进场前冻结论点、放弃事实、失效位与预算亏损）与 `plan-review`（先论点后价格的两步复核），记录在 `trade_plans.jsonl`、结算用 `scripts/score-plans.py`；评估用的轻量组内方向预测 `direction-forecast`；交易者心法的引用规则 `trader-playbooks`，卡片在 `product/references/methods/trader-*.md`），以及原样引入的 moomoo 官方搜索类与异动类 Skills（来源与约束见 `product/vendor/moomoo-skills.md`；OpenAPI 交易类明确不引入），通过 `.claude/skills`、`.agents/skills` 符号链接暴露给两个宿主。moomoo 的方向判断、情绪与异动解读只作参考展示，不参与研究判断。
-- `product/references/`：三个角色共用的方法卡（`methods/`）、历史案例卡（`cases/`，按结果已知日期过滤）与输出格式（`templates/`）；统计证据由 `scripts/build-signal-events.py` 生成事件表，经 `get_signal_stats` 按“当时已知”统计；关键图形时刻（跌破/突破平台、趋势失败、急速反转）由 `scripts/build-key-moments.py` 建表，经 `get_key_moments` 给出同类时刻之后的概率与幅度分布；个股偏离板块的时刻由 `moment-review` Skill 做消息面归因并给出 60 日跑赢板块的概率，前瞻记录用 `scripts/forward-moments.sh`。
-- `product/skills-pending/`：待后续阶段重写的旧 Skills（期权、所有权、研报、催化剂、持仓录入、交易日志与反思），不暴露给宿主。
-- 子 Agent：`advocate`（正向论点：业务驱动、预期差、催化剂）与 `skeptic`（先独立反向研究，再核验正向论点一轮）；定义在 `.claude/agents/` 与 `.codex/agents/`；主线程担任 CIO。
-- `product/mcp/server.py`：stock-data MCP server（`.mcp.json`、`.codex/config.toml` 的 `stock_data`），工具在 `data_tools.py`、`calc_tools.py`、`context_tools.py`（宏观、市场、同业、GDELT 历史新闻）、`ownership_tools.py`（Form 4 内部人交易、知名基金 13F）、`congress_tools.py`（众议院议员交易申报，索引由 `scripts/build-house-ptr-index.py` 建立）、`decision_log.py`；所有时点工具支持 `as_of` 历史回放；数据默认写入仓库内已忽略的 `.local/`：`.local/data/`（正式使用的报告与决策记录）、`.local/cache/`（共享原始响应缓存）、`.local/runs/<run-id>/`（每次调试运行）。
-- `product/deterministic/`：估值、市场/技术统计、组合指标与硬风险约束。
-- `product/mcp/live/`、`product/mcp/provenance.py`：SEC、NASDAQ、Yahoo、Eastmoney、宏观等只读数据源接入代码，供 MCP 工具复用（旧采集管线、OpenD 行情与期权接入已于 2026-11-11 移除，见 tag `pre-slim-20261012`）。
-- `product/intake/`：持仓截图/手工输入 → PortfolioDraft/Handoff v3。
-- `product/broker/tiger/`：Tiger 只读账户快照与私人券商账本（阶段 3 暂缓）。
-- `product/trading_journal/`：个人交易日志、K 线标记与交易反思。
-- `product/runtime/`：仅剩被上述模块引用的 helper（hashing、schema_validation、monetary、single_stock_input）。
-- `evals/`：历史回放与对照实验（`replay/`）、信号与市场情境统计（`signals/`、`macro/`、`short/`、`news/`、`community/`）、前瞻账本（`forward/`，节点清单 `forward/node-watch/` 由 `scripts/forward-nodes.py` 生成）；策略研究线各检验的产生代码快照在 `replay/lab/`。评分脚本在 `scripts/score-forecasts.py`（完整研究）与 `scripts/score-group-forecasts.py`（组内排序）。
-- `tests/`：业务逻辑测试。
-- `archive/`：只读参考（历史规格、未完成需求、旧角色正文、旧流程文档），不参与开发、不被代码引用。
+- `product/skills/`：启用的 Skills，经 `.claude/skills`、`.agents/skills` 符号链接暴露给两个宿主。
+  - 交易计划：`trade-plan`（“催化事件”“财报后跟随”两种模板）、`plan-review`（先论点后价格的两步复核）。
+  - 已持有但没有计划的提问：`decision-card`。
+  - 完整研究：入口 `stock-research`，以及 `research-standards`、`company-fundamentals`、`valuation`、`peer-comparison`、`macro-market-context`、`technical-structure`、`bull-case`、`skeptic-review`、`investment-decision`、`case-review`。
+  - 评估用：`direction-forecast`（组内方向预测）、`moment-review`（关键时刻的消息面复盘）。
+  - `trader-playbooks`：交易者心法的引用规则，卡片在 `product/references/methods/trader-*.md`。
+  - moomoo 官方搜索类与异动类 Skills 原样引入（来源与约束见 `product/vendor/moomoo-skills.md`，交易类不引入），只作参考展示，不参与研究判断。
+- `product/skills-pending/`：待重写的旧 Skills，不暴露给宿主。
+- 子 Agent `advocate`（正向论点）与 `skeptic`（先独立反向研究，再核验正向论点一轮），定义在 `.claude/agents/`、`.codex/agents/`；主线程担任 CIO。它们是产品研究角色，不用于开发。
+- `product/references/`：方法卡、历史案例卡（按结果已知日期过滤）与输出格式。统计证据经 `get_signal_stats`、`get_key_moments` 按“当时已知”给出，事件表由 `scripts/build-*.py` 生成。
+- `product/mcp/`：stock-data MCP。
+  - 数据工具：`data_tools.py`、`context_tools.py`、`ownership_tools.py`、`congress_tools.py`、`decision_tools.py`。
+  - 计算工具：`calc_tools.py`。
+  - 记录：`plan_ledger.py`（交易计划）、`decision_ledger.py`、`decision_log.py`。
+  - 只读数据源：`live/`（SEC、NASDAQ、Yahoo、Eastmoney、宏观、moomoo 公开新闻）。
+  - 时点工具都支持 `as_of` 历史回放。
+- `product/deterministic/`：纯计算，包括估值、技术与市场统计、事件分类、计划结算 `plan_math.py`、决策评分。
+- 暂缓阶段的模块：`product/intake/`（持仓录入）、`product/broker/tiger/`（只读账户快照）、`product/trading_journal/`、`product/runtime/`（共享 helper）。
+- `evals/`：历史回放与登记检验（`replay/`，产生代码快照在 `replay/lab/`）、信号与市场情境统计、前瞻账本（`forward/`，节点清单在 `forward/node-watch/`）。
+- `.local/`（git 忽略）：`data/` 正式记录，`cache/` 原始响应缓存，`runs/<run-id>/` 每次运行的产物。
+- `archive/`：只读参考，不参与开发、不被代码引用。2026-10-12 瘦身前的完整版本见 tag `pre-slim-20261012`。
 
-## 规则
+## 硬性约束
 
-- 开发路线与进度见 [docs/roadmap.md](docs/roadmap.md)。
-- 2026-10-12 瘦身后，旧编排、CLI、Hook、版本锁、Replay/Eval 与任务授权 MCP 已删除，部分旧模块和测试会因引用已删代码而无法运行，属预期结果，不以修复旧测试为目标。完整旧版本见 git tag `pre-slim-20261012`。
-- 能交给 Claude Code 原生能力完成的，不再自建 Python 控制层（Agent loop、状态机、调度、Hook 事件、审批流、版本锁、晋升门槛）。
-- 不把主观投资判断编码成确定性评分或规则引擎；LLM 负责研究、解释与判断，Python 只负责数据与数学。
-- 承载事实的数据保留 `source_id`、`as_of`、`retrieved_at`。
 - 券商接入永久只读：禁止下单、预览、改单、撤单、换汇、转账、交易解锁及任何账户写入。凭据与完整账户号不得进入仓库、Agent 上下文或网页。
 - 不提交凭据、私人账本（`product/.private/`）、`product/tiger.md` 或私人会话数据。
-- 只做当前任务需要的最小改动；新增机制前先说明现有能力为何不够。
-- 宿主实跑调试统一用 `scripts/dev-research.sh <claude|codex> <TICKER> [--model M]`：2026-11-10 起调试与批量回放优先用 Codex（2026-11-14 起默认 `gpt-6.1-terra`：登记对照中它的消息面概率有排序能力而 `gpt-6-luna` 没有，见 `evals/key-moments/news-review-prob-results-2026-11-14.md`；`gpt-6-luna` 只用于省额度的对照），Claude Code 会话额度留给交互开发；Claude Code 默认 `claude-haiku-5-5`。可用 `--model` 或 `STOCK_AGENT_CLAUDE_MODEL` / `STOCK_AGENT_CODEX_MODEL` 覆盖。产物只写入 `.local/runs/<run-id>/`；不要写到 `/tmp` 或用户主目录。
+- 产物只写 `.local/runs/<run-id>/`，不写 `/tmp` 或用户主目录。测试一律用临时目录（`STOCK_AGENT_DATA_DIR`），不写 `.local/data/` 或 `evals/`。
+- 承载事实的数据保留 `source_id`、`as_of`、`retrieved_at`。
+- 账本只追加。新模式另开文件，不改写旧记录。
+- 已登记检验的登记、提示原文与判据在运行前提交，之后不改；要改就另起版本。
+
+## 架构原则
+
+- 能交给宿主原生能力的，不再自建 Python 控制层（Agent loop、状态机、调度、Hook 事件、审批流、版本锁、晋升门槛）。
+- 不把主观投资判断编码成确定性评分或规则引擎。LLM 负责研究、解释与判断；Python 负责数据、风险算术、成交模拟与结算。
+- 只做当前任务需要的最小改动。新增机制前，先说明现有能力为什么不够。
+
+## 金融研究纪律
+
+适用于新检验、新因子、回放、改 Skill 判断规则，以及评估 Agent 判断。来源是本项目踩过的坑（见 `fucxxx-codex-spec/design.md` §5.1、`docs/history/roadmap-history.md`）。外部依据：多重检验门槛 t≈3（Harvey, Liu & Zhu 2016）；按尝试次数折扣的 Deflated Sharpe（Bailey & López de Prado 2014）；对 91 篇 LLM 交易论文的审计（arXiv:2611.18934）指出的短窗口、不计成本、训练截止泄漏三类问题。
+
+1. **先写实验卡，再跑**。开跑前写清：
+   - 要回答的问题；
+   - 答案会改变哪个决定；
+   - 每种结果之后做什么，包括最可能出现的“无结论”；
+   - 按样本量估出的得到明确答案的概率；
+   - 成本与停止规则。
+
+   最可能的结果不改变任何决定，就缩小范围或不跑。登记提交后才运行。
+2. **时点与成交**：输入只用当时已知的（`as_of`、申报受理时间）。成交用决定之后下一个可成交价，通常是下一常规交易日开盘，不用产生信号的那个收盘价。复权与拆股按截止日处理。
+3. **模型记忆泄漏**：训练截止前的样本可能被模型认出，抹掉公司名也藏不住（已验证）。评估 Agent 判断只用截止之后的窗口（目前是 2026-07 之后）或前瞻记录；更早的样本只用于不调用模型的统计。
+4. **多重检验**：每个结果文件写明至今已做的登记检验累计数（目前约 50 个）。单项过线只算线索，要在没看过的新样本上复验。不在已用过的样本上继续加检验或调阈值；阈值按个股波动归一，不按结果挑。
+5. **公平对照与成本**：
+   - 和同口径的基准比，包括随机入场、持有、板块 ETF；
+   - 扣成本，默认每边 10bp；
+   - 按股票或月份聚类计算标准误；
+   - 报告 R 的分布、最坏情况与回撤，不只报均值或胜率；
+   - 不把不同人群、不同条件下的统计相乘，例如 LLM 概率乘以另一组样本的平均盈亏。
+6. **先归因再改**：亏损逐笔归到数据、分析、判断、执行中的一层，再改那一层。每轮工作要落在改进某一层上，不是继续加验收机制。
+7. **不做机械化买卖**：规则类结果只作背景或风险算术，买卖判断留给 Agent。目标是“多赚少亏”（截断亏损、拿住赢家），而不是胜率。
+8. **信息范围不收窄**：消息面包括传闻、媒体报道、竞争对手与客户、评级、政策、资金。按价格行为抽样，不按消息类型。
+9. **结论如实**：通过、不通过、证据不足分开写。接口存在、样本内结果、单个案例都不算能力证明。
 
 ## 开发协作（fucxxx-codex-spec）
 
-本项目采用 fucxxx-codex-spec。涉及设计、计划、实施、复核、恢复或收口时，即使用户未点名，也使用该 Skill 分流；小修改只核对约束并修改、验证，design／plan 按需建立。普通问答直接回答。
-Skill 入口：宿主已安装的 `fucxxx-codex-spec`（Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`；Codex `~/.codex/skills/fucxxx-codex-spec/SKILL.md`）。
-Skill 包根：各宿主的 skills 目录（`~/.claude/skills/`、`~/.codex/skills/`）。
-阶段能力入口：同包根（`fucxxx-codex-spec-init`／`-design`／`-plan`）。
-项目资料根：`fucxxx-codex-spec/`——`design.md`（总设计）、`designs/`（各 MVP 子设计）、`plans/`（活动 plan，结束即移除）、`evidence/`、`handoff.md`。`docs/` 只放路线 `roadmap.md`、分析 `analysis/`、数据源说明 `data/` 与历史 `history/`（含已停止的 Decision-First 总设计）。
+本项目采用 fucxxx-codex-spec。涉及设计、计划、实施、复核、恢复或收口时，即使用户没点名，也用该 Skill 分流。小修改只核对约束、修改、验证，design 和 plan 按需建立。普通问答直接回答。
 
-- 开始相关工作时读 Skill 所需内容，按任务选读 `fucxxx-codex-spec/handoff.md`、相关 design 和活动 plan；已有明确派单时直接读指定资料。执行与恢复方法以 Skill 为准。
-- 开发状态以 `fucxxx-codex-spec/handoff.md` 为准；`.handoff/`（context-handoff 插件）只是会话上下文快照，两者冲突时以前者和实际 git 状态为准。
-- 阶段、范围、基线变化或上下文压缩后，以项目文件和实际状态为准回读相关目标、约束和进度，按需选读。
-- 遵守用户当前授权：只读任务只报告；入口或资料缺失时说明缺口，继续不受影响的授权工作；关键契约不明时暂停受影响实施。
+- **Skill 入口**：Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`，Codex `~/.codex/skills/fucxxx-codex-spec/SKILL.md`。阶段能力 `fucxxx-codex-spec-init`、`-design`、`-plan` 在同一包根。
+- **项目资料根 `fucxxx-codex-spec/`**：
+  - `design.md`：总设计；
+  - `designs/`：各 MVP 子设计；
+  - `plans/`：活动 plan，结束即移除；
+  - `evidence/`：证据；
+  - `handoff.md`：开发状态。
+- **`docs/`** 只放路线 `roadmap.md`、分析 `analysis/`、数据源说明 `data/` 与历史 `history/`（含已停止的 Decision-First 总设计）。
+- **开发状态以 `handoff.md` 和实际 git 状态为准**。`.handoff/` 是旧插件的会话快照，只作参考。
+- **读取顺序**：开始相关工作时先读 Skill 所需内容，再按任务选读 handoff、相关 design 和活动 plan。阶段、范围、基线变化或上下文压缩后，回读这些资料。
+- **授权**：只读任务只报告。入口或资料缺失时，说明缺口，继续不受影响的工作。关键契约不明时，暂停受影响的实施。
+- **git**：在 `main` 上工作，不开分支。commit、push 各自需要用户同意。
 
 模型分工（2026-11-22 用户决定）：
 
 | 角色 | 默认（Claude Code） | Claude 额度不足时（Codex CLI） |
 |---|---|---|
 | 主会话：设计、plan、关键取舍、复核、整合、回写 handoff | Opus | `codex -m gpt-6.2-astra` |
-| 实现：按 plan §0 交接执行 | Sonnet 子 session（共用 main checkout，不开分支，只写派给它的文件） | 子 Agent `dev-implementer`（`gpt-6.2-sol`，定义在 `.codex/agents/dev_implementer.toml`），或 `codex exec -m gpt-6.2-sol -s workspace-write` |
+| 实现：按 plan §0 交接执行 | Sonnet 子会话（共用 main checkout，不开分支，只写派给它的文件） | 子 Agent `dev-implementer`（`gpt-6.2-sol`，定义在 `.codex/agents/dev_implementer.toml`），或 `codex exec -m gpt-6.2-sol -s workspace-write` |
 | 独立只读复核 | `codex exec -m gpt-6.2-astra -s read-only` | Claude Code 只读复核（有额度时） |
 | 产品实跑与前瞻扫描 | `scripts/dev-research.sh codex …`（默认 `gpt-6.1-terra`） | 同左 |
 
 - 换主会话时不重新设计：新主会话读 handoff、总设计、活动 plan 与 `git status`，从“下一步”继续，并在 handoff 头部改写协调负责人。
-- 同一时刻只有一个主会话；并行实现者写入的文件互不重叠，`server.py` 等共享文件指定一名实现者。
-
-<!-- handoff:learnings:begin -->
-## Session Learnings (auto-updated by handoff)
-
-### Implicit Rules
-- Docs in Chinese; identifiers English
-- Codex CLI: codex exec -m gpt-6.2-astra -s read-only, artifacts only under .local/runs/<id>/
-- Work on main, commit only on user approval
-- Old ledgers append-only; new mode uses separate evals/forward/decision-ledger.jsonl
-
-### Key Decisions
-- Decision: split promise — decision tool usable after P1, investment edge claimed only after P2 forward results — Reason: no buy-side signal passed registered tests
-- Decision: first tested hypothesis = holder protection (halve on E1/E2 events vs hold B0, mechanical rule B1, guidance-cut rule B2) — Reason: only passing signal (terra news-review Q1 +0.28, Q3 −11.4pp) is company-bad-news continuation
-- Decision: horizons frozen by event group (E1 earnings big drop 20d, E2 deviation |z|>=2 60d, E0 routine 60d), not LLM-chosen — Reason: PEAD big-drop vs sector ETF −0.24pp at 20d but +3.08pp at 60d; horizon choice flips conclusion
-- Decision: never multiply LLM p by historical avg gain/loss from different conditions; card shows relative / absolute / cash-destination columns separately — Reason: different populations and variables
-- Decision: unified fill = next regular session open after decided_at; Δ=(w1−w0)(R_stock−R_alt)−cost diff, HOLD/WAIT=0 — Reason: always-hold scores exactly zero, no gaming
-- Decision: lightweight chain default, full advocate/skeptic/CIO on request only — Reason: ablation shows no gain, 5-6 min per run exhausts Codex quota
-- Decision (confirmed 2026-11-22, protocol v1): expand scan to S&P 500 stratified, pause forward-run.sh and forward-groups.sh, primary scoring swaps into sector ETF, E2 wins overlap with E1 — Reason: 100 events with ~11 reduces gives only 39-55% power; 165-255 events needed
-- Decision: expected return from scenario table no longer gates BUY/NO_TRADE; valuation only sizes position — Reason: base scenario negative in 65/84 replay reports regardless of regime, 1-year value gap vs 60-day window mismatch
-- Decision: stop adding replay dates / tuning rules for 60-day direction — Reason: ablation, A/A'/C, plan D all at coin-flip; pre-registered rule in plan D said stop
-- Decision: moment definitions normalised by each stock's daily volatility, thresholds not tuned to results — Reason: same rule must fit KO and RKLB; avoid data dredging
-- Decision: keep scripts/build-pead-events.py — Reason: insider/congress stats still use its daily control rows
-- Decision: sub-session work shares main checkout, no branches — Reason: user preference to work on main
-
-<!-- handoff:learnings:end -->
+- 同一时刻只有一个主会话。并行实现者写入的文件互不重叠；`server.py` 等共享文件指定一名实现者。

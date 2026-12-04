@@ -40,11 +40,7 @@ P0 完成，P1 代码完成、未验收，P2 未开跑。代码与记录保留�
 
 ## 目标与原则
 
-- 产品：美股与 ETF 的研究与投资决策 Agent Package（仅研究建议，券商永久只读）。两宿主：Claude Code、Codex；免费数据；动作集 BUY/ADD/HOLD/REDUCE/EXIT/NO_TRADE。
-- 分工：LLM 负责研究、解释与判断；Python 只负责数据、确定性计算、校验与持久化。
-- 能力增强靠 Skill 与共享 references（方法卡、案例卡、统计卡），不是更新模型参数。
-- 新资料先检验、再接入：每类资料先建事件表、按“当时已知”统计（同日横截面百分位、整群置信区间），有区分力才写进方法卡；没有证据前只作背景。
-- 版本冻结：前瞻评估只用登记时的版本，修改进入下一个版本；历史回放样本只用于说明，不再用于调参。前瞻 v2 的提示原文运行前提交、之后不改，要改另起版本（见 [registration-v2.md](../evals/forward/node-watch/registration-v2.md)）；旧 `stock-research` 的 `research-v3`／`v4` 见 [history/frozen-versions.md](history/frozen-versions.md)。
+产品目标、架构与长期方向见总设计 [§2、§3.11、§7](../fucxxx-codex-spec/design.md)；新检验、回放与评估 Agent 判断时遵守的研究纪律（实验卡、时点、记忆泄漏、多重检验、公平对照、先归因再改）见 [AGENTS.md](../AGENTS.md)“金融研究纪律”。旧 `stock-research` 的版本冻结记录见 [history/frozen-versions.md](history/frozen-versions.md)。
 
 ## 相关文件
 

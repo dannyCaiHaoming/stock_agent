@@ -8,9 +8,9 @@
 ## 当前焦点
 - 当前 MVP／任务：L1 真实前瞻用例（[designs/position-lifecycle.md](designs/position-lifecycle.md)“验收”）；前瞻 v2 每日扫描在运行（[registration-v2.md](../evals/forward/node-watch/registration-v2.md)）。
 - 核心目标：用户用一笔真实机会走完“计划 → 公开事件 → 复核 → 结算”，结算可手算。
-- 当前环节：L1 等待时点（NVDA 的 Q3 10-Q）；H1 第 10 项（资料归位）已完成、待提交。
+- 当前环节：L1 等待时点（NVDA 的 Q3 10-Q）；H1 第 10、11 项已提交并推送（用户 2026-12-04 同意）。
 - 最新有效设计与活动 plan：总设计 [design.md](design.md)（§0 当前位置与 MVP 表）；无活动 plan。
-- 最近已核对的代码基线与相关未提交改动：`main` f6c7ab3（已推送）；未提交的是 H1 第 10 项的文档移动与改写，外加 `tests/test_live_admission.py` 的一行路径。
+- 最近已核对的代码基线与相关未提交改动：`main` 含 H1 第 11 项的提交，已推送到 origin；无相关未提交改动。
 - 项目文档入口：[README 文档地图](../README.md#文档地图)。
 - 项目有效指令与 Skill 主入口：[AGENTS.md](../AGENTS.md)“开发协作”；Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`。
 - Skill 包根与已核实的阶段能力入口：`~/.claude/skills/`（同包根：`fucxxx-codex-spec-design`、`-plan`、`-init`）。2026-12-04 实际读取主入口、`references/closeout.md`、`references/design-and-plan.md` 与四份模板。Codex 侧 `~/.codex/skills/` 本次未核实。
@@ -23,7 +23,6 @@
 
 ## 待处理
 - 等待用户决定：
-  - H1 第 10 项是否提交、推送；
   - ④ 财报前减半（按登记没采用；大亏比例 6.6% → 0.9%，代价约每笔少 0.2R）；
   - 已按策略 v2 改的默认风险 0.3% 与“复核默认不上移止损”是否保留（可回退）；
   - L2 范围（11-30 提出的修订建议）；
@@ -41,10 +40,10 @@
 - 运行前提：首次联网跑批量脚本（score-*、build-*、关键时刻）时，约 4,100 个陈旧缓存 key 会各重新下载一次补末日行，可能触发 Yahoo 限流。检验脚本按 `.local/runs/<实验>/` 的路径写，仓库内快照在 `evals/replay/lab/`，重跑前复制回去。
 
 ## 收口状态
-- 子 design／总 design 已回写位置：H1 第 10 项写在 [designs/repo-hygiene.md](designs/repo-hygiene.md)；总设计 §0、L1 子设计“返工 1–5 补充的规则”与“验收”已更新。
-- 文档入口同步情况：README 目录表与文档地图、AGENTS.md 资料根、roadmap 头部与“相关文件”已同步。
+- 子 design／总 design 已回写位置：H1 第 10、11 项写在 [designs/repo-hygiene.md](designs/repo-hygiene.md)；总设计 §0、L1 子设计“返工 1–5 补充的规则”与“验收”已更新。
+- 文档入口同步情况：README（简介、使用、安装、目录表、文档地图）、AGENTS.md（重排并新增常用命令与金融研究纪律）、CLAUDE.md、roadmap 已同步；PRODUCT.md 并入总设计 §2、§3.9、§3.11、§7 后存档。
 - 活动 plan 是否已移除：是，`plans/` 为空。
 - 子会话归档与临时资源清理的实际结果：本轮没有子会话；链接改写脚本在 `.local/runs/doc-tidy-20261204/`。
-- commit／push／发布的实际状态及用户决定：H1 第 1–9 项与 SEC 修复已提交并推送（3b25e3b、f6c7ab3）；第 10 项未提交，等待用户决定。
+- commit／push／发布的实际状态及用户决定：H1 第 1–9 项与 SEC 修复已提交并推送（3b25e3b、f6c7ab3）；第 10 项（18a01db）与第 11 项已提交并推送。
 
 新会话应核对实际环境后继续。已结束工作从活动表移除；本文件保留当前状态，不累积逐轮日志，不替代设计或证据。

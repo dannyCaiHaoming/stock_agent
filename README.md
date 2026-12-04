@@ -1,19 +1,21 @@
 # Stock Agent
 
-仅供研究建议的股票研究 Agent Package。目标：用 Claude Code 原生的 Skills、Subagents 和 MCP 完成持仓研究、反证与综合建议；Python 只负责数据、计算、输入校验与持久化。
+仅供研究建议的美股研究 Agent Package。当前形态是交易计划生命周期顾问：进场前冻结论点、放弃事实、失效位与预算亏损，遇到公开事件时复核，结束后按 R 结算（纸面）。研究、编排与交互由 Claude Code／Codex 原生的 Skills、Subagents 和 MCP 完成；Python 只负责数据、计算、输入校验与持久化。
 
 > 不连接券商的交易能力、不创建订单、不执行真实交易。
 
-长期产品方向见 [PRODUCT.md](PRODUCT.md)，开发规则见 [AGENTS.md](AGENTS.md)。
+产品目标、架构与长期方向见总设计 [fucxxx-codex-spec/design.md](fucxxx-codex-spec/design.md)，开发规则见 [AGENTS.md](AGENTS.md)。
 
 ## 使用
 
-在本仓库目录打开 Claude Code 或 Codex，说“研究 MSFT”即可。首次在 Claude Code 中使用时需批准项目 MCP server `stock-data`。
+在本仓库目录打开 Claude Code 或 Codex 直接对话。首次在 Claude Code 中使用时需批准项目 MCP server `stock-data`。
 
-- 入口 Skill：`stock-research`；数据与计算：stock-data MCP（免费来源 SEC EDGAR、Yahoo）。
+- 想买一只股票：说“我想买 TICKER”，走 `trade-plan` 写计划；之后用 `plan-review` 复核，`scripts/score-plans.py` 结算。
+- 已持有、没有计划：说“我持有 TICKER，该怎么办”，走 `decision-card`。
+- 完整研究：说“研究 TICKER”，走 `stock-research`（正反两个子 Agent 加 CIO 综合）。
+- 数据与计算：stock-data MCP（免费来源，SEC EDGAR、Yahoo 等）。
 - 报告与决策记录保存在仓库内已忽略的 `.local/data/`（可用 `STOCK_AGENT_DATA_DIR` 修改），不进入 git。
 - 开发调试：`scripts/dev-research.sh <claude|codex> <TICKER> [--model M]`，产物在 `.local/runs/`。
-- 想买一只股票：说“我想买 TICKER”，走 `trade-plan` 写计划；之后用 `plan-review` 复核，`scripts/score-plans.py` 结算（纸面）。
 - 开发路线与进度：[docs/roadmap.md](docs/roadmap.md)。旧版本完整内容见 git tag `pre-slim-20261012`。
 
 ## 目录
@@ -49,5 +51,6 @@
 ## 安装
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e '.[live,broker-tiger]'
+python3 -m venv .venv && .venv/bin/pip install -e '.[live,server]'   # 只读 Tiger 快照另加 broker-tiger
+.venv/bin/python -m unittest discover -s tests -t .              # 全量测试，应 0 失败、0 错误
 ```

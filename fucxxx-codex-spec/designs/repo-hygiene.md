@@ -2,7 +2,7 @@
 
 总设计依据：[总设计](../design.md)（当前路线）；AGENTS.md“只做当前任务需要的最小改动”。
 来源：用户 2026-12-04 要求——检查文档结构；核对 fucxxx-codex-spec 资料是否回补；移除开发岔路留下的代码与测试产物；核对功能是否按最新 roadmap 与分析实现；遵循 fucxxx-codex-spec。
-设计：已定（2026-12-04，主会话；第 9、10 项为同日追加）；实现：完成（S1、S2、S3 由 Sonnet 子 Agent 执行，Skill 与文档由主会话执行）；验收：主会话复核通过，见下；第 1–9 项已提交并推送（用户 2026-12-04 同意），第 10 项本地未提交
+设计：已定（2026-12-04，主会话；第 9–11 项为同日追加）；实现：完成（S1、S2、S3 由 Sonnet 子 Agent 执行，Skill 与文档由主会话执行）；验收：主会话复核通过，见下；第 1–11 项均已提交并推送（用户 2026-12-04 同意）
 更新时间：2026-12-04 JST
 
 ## 当前核心目标
@@ -99,6 +99,14 @@
    - `docs/data/` 里三份旧阶段文档（`live-sdk-contract.md`、`sec-yahoo-moomoo-research-supplement.md`、`free-source-capability-matrix.md`，分别对应已移除的旧 SDK 选型、OpenD、已删的 `product/profiles/`）与 `docs/product/portfolio-intake.md`（待重写的 Skill）移到 `archive/docs/`；删除与 `product/mcp/live/` 逐字节相同的 `personal-research-approval.json`，测试改读产品内那份。
    - 生命周期子设计的“返工 1–5”五节按主题合并为一节，修正过期的默认预算与模板描述；`plans/position-lifecycle-impl.md` 移除；handoff 按模板重写。
 
+11. **开发入口文件对齐官方实践（2026-12-04 同日追加，用户要求）**：
+   - **依据**：官方文档 code.claude.com/docs/en/memory（单个文件少于 200 行；具体、简洁、分节；定期清理过期或冲突的指令；HTML 注释不进上下文；CLAUDE.md 用 `@AGENTS.md` 共用一份）；agents.md 与 Codex 的 AGENTS.md 指南（写明构建与测试命令、安全注意事项；Codex 合并上限 32 KiB）。金融研究部分参考 Harvey, Liu & Zhu（2016）、Bailey & López de Prado（2014）与 arXiv:2611.18934。
+   - **CLAUDE.md**：删除和 AGENTS.md 重复、内容停在 Decision-First 的“Session Learnings”块（插件 11-21 后未运行），仍有效的条目并入 AGENTS.md；只保留 Claude Code 专用的三条，维护说明写在 HTML 注释里。
+   - **AGENTS.md**：重排为当前形态与入口、常用命令（含全量测试命令）、目录、硬性约束、架构原则、金融研究纪律、开发协作。删去已不成立的“旧测试跑不起来属预期”。研究纪律原来散在 Claude 私有记忆里，现在两个宿主共用。
+   - **PRODUCT.md 并入总设计**（用户 12-04 指出它作用不大：重点在 `docs/` 与 spec 目录，产品也已不是最初的样子）：长期目标与验收原则进总设计 §2，实际组成、数据流与不变条件进新增的 §3.11，券商只读的准入条件进 §3.9，长期方向与瘦身时移除的部分进 §7。原 10 月版本存档为 `docs/history/product-direction-2026-10.md`，根目录不再有 PRODUCT.md，设计权威只剩总设计一份。
+   - **README、roadmap**：使用说明以当前入口为准，安装加 `server` 依赖；roadmap 的“目标与原则”改为指向总设计与 AGENTS.md，不再维护第三份。
+   - **不改**：产品运行的隔离方式（`dev-research.sh` 不加载这些文件）、任何代码与 Skill 行为、模型分工、spec 流程。只用一份根目录 AGENTS.md，不用嵌套 AGENTS.md 或 `.claude/rules/`：根目录有 CLAUDE.md 时，Claude Code 不读子目录的 AGENTS.md；Codex 也不读 `.claude/rules/`。
+
 **不做（及理由）：**
 - 已暂停但可恢复的脚本（`forward-run.sh`、`forward-groups.sh`）、Decision-First 代码与记录：用户 11-22、11-30 决定“暂停／保留”，不是放弃。
 - `product/skills-pending/`、`product/intake/`、`product/broker/`、`product/trading_journal/`：阶段 3、6 由用户决定暂缓；能导入、测试通过。
@@ -130,6 +138,7 @@
 | 收口后发现并修复：4 条 SEC 缓存记录的正文是半截 JSON（2026-12-03 08:24–10:36Z，urllib 时期，没有 Content-Length 的断连被当作成功）。其中 SNDK 因申报内容没变，之后的正确响应与 12-01 的旧记录相同，查询一直取到较新的坏记录，导致每次扫描都记 `data_missing` | `sec_client.py` 与本地缓存 | 以 `{`/`[` 开头的 JSON 正文必须能完整解析，否则记 `SEC_RESPONSE_TRUNCATED` 并退避重试，不写缓存（新增测试）；4 条坏记录移到 `.local/archive/cache-quarantine-20261204/`（可移回）；SNDK 改走缓存后能正常读取；全量 1,126 个测试通过 | `tests/test_live_tls.py` | 缓存遗留问题：同一请求的内容回到旧版本时，查询仍取“最近获取”的另一条记录。有了正文校验，坏记录不会再写进来，这里只登记，不改缓存逻辑 |
 | 发现：阶段 A 混合止损先查盘中硬止损、后执行已安排的开盘离场，偶尔记成更差的价格 | 窗口 50 个 S1a+S2 事件中 2 次 | 让混合止损看起来更差；不改变任何结论；纸面结算按正确顺序 | evidence §3 | 2019–2025 未重算 |
 | 第 10 项：spec 资料按 Skill 归位（总设计移到 `fucxxx-codex-spec/design.md` 并补 §0；`docs/` 只留 roadmap、analysis、data、history；四份旧阶段文档进 `archive/docs/`；返工规则按主题合并；最后一份 plan 移除；handoff 按模板重写） | main f6c7ab3 + 未提交改动 | 主会话自检：全部移动用 `git mv`；链接由脚本按旧位置解析、按新位置重算，再全量检查：341 个 Markdown 的 138 个相对链接与锚点 0 个断开；全量测试 1,126 个通过 | `.local/runs/doc-tidy-20261204/`（`relink.py`、`checklinks.py`） | `archive/` 内其他旧文件的链接不检查；证据文件里引用已移除 plan 的历史文字保留原样 |
+| 第 11 项：开发入口文件对齐官方实践（AGENTS.md 114 行、11.5 KB；CLAUDE.md 去掉重复的过期块；PRODUCT.md 并入总设计后存档；新增“金融研究纪律”与常用命令） | main 18a01db + 未提交改动 | 主会话自检：命令与路径逐项核对存在（`dev-research.sh` 的模式、`decision_tools.py`、`risk.py` 只被测试引用等）；链接 0 断开；全量测试通过 | 本设计第 11 项 | 指令遵循效果没有实测；`/doctor prompt-audit` 没有运行 |
 
 ## 功能核对（对照 roadmap 与 2026-12-03 复盘）
 证据层次：主会话读代码、设计与记录核对（自检），没有新的模型实跑。

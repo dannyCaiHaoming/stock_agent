@@ -1,4 +1,6 @@
-# Stock Agent 产品方向与架构
+# Stock Agent 产品方向与架构（2026-10 存档）
+
+> 存档：原根目录 `PRODUCT.md`，2026-12-04 移到这里，不再更新。图中的 portfolio-council、Company Analyst／Market Catalyst、PIT Gate、Research Memory、Risk Engine 在 2026-10-12 瘦身时已移除或从未接入；2026-11-28 起产品改为交易计划生命周期顾问。当前的目标、架构与长期方向以 [总设计](../../fucxxx-codex-spec/design.md) 为准。
 
 ## 最终目标
 
@@ -93,7 +95,7 @@ Research Memory = 跨运行保存、增量状态和受限历史读取，是共�
 
 ## 文档职责与任务选择
 
-本文件维护长期产品目标、架构与取舍原则，不维护当前开发阶段或固定实施顺序。根 `AGENTS.md` 维护开发行为和职责；历史规格仅作参考，见 `archive/specs/`。
+本文件维护长期产品目标、架构与取舍原则，不维护当前开发阶段或固定实施顺序。根 `AGENTS.md` 维护开发行为和职责；历史规格仅作参考，见 `archive/specs/`。（存档时的写法）
 
 当前做什么以用户明确指示及会话中已确认的任务为准；只有长期产品方向或架构职责发生变化时才同步更新本文件。
 

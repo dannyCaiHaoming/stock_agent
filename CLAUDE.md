@@ -2,27 +2,14 @@
 
 @AGENTS.md
 
-<!-- handoff:learnings:begin -->
-## Session Learnings (auto-updated by handoff)
+## Claude Code 专用
 
-### Implicit Rules
-- Docs in Chinese; identifiers English
-- Codex CLI: codex exec -m gpt-6.2-astra -s read-only, artifacts only under .local/runs/<id>/
-- Work on main, commit only on user approval
-- Old ledgers append-only; new mode uses separate evals/forward/decision-ledger.jsonl
+- 项目规则只写在 AGENTS.md，两个宿主共用；本文件只放 Claude Code 特有的事。自动记忆只记个人偏好与纠正，不记项目规则。
+- 产品实跑优先走 `scripts/dev-research.sh claude …`。它会排除 CLAUDE.md、AGENTS.md，并关闭自动记忆，保证开发规则与研究结论不进入产品运行。在开发会话里直接调用产品 Skills 时，要说明结果受到开发上下文影响。
+- 开发实现派给 Sonnet 子会话时，在派单里写明只可写的文件与测试命令；`advocate`、`skeptic` 两个子 Agent 只用于产品研究。
 
-### Key Decisions
-- Decision: split promise — decision tool usable after P1, investment edge claimed only after P2 forward results — Reason: no buy-side signal passed registered tests
-- Decision: first tested hypothesis = holder protection (halve on E1/E2 events vs hold B0, mechanical rule B1, guidance-cut rule B2) — Reason: only passing signal (terra news-review Q1 +0.28, Q3 −11.4pp) is company-bad-news continuation
-- Decision: horizons frozen by event group (E1 earnings big drop 20d, E2 deviation |z|>=2 60d, E0 routine 60d), not LLM-chosen — Reason: PEAD big-drop vs sector ETF −0.24pp at 20d but +3.08pp at 60d; horizon choice flips conclusion
-- Decision: never multiply LLM p by historical avg gain/loss from different conditions; card shows relative / absolute / cash-destination columns separately — Reason: different populations and variables
-- Decision: unified fill = next regular session open after decided_at; Δ=(w1−w0)(R_stock−R_alt)−cost diff, HOLD/WAIT=0 — Reason: always-hold scores exactly zero, no gaming
-- Decision: lightweight chain default, full advocate/skeptic/CIO on request only — Reason: ablation shows no gain, 5-6 min per run exhausts Codex quota
-- Decision (confirmed 2026-11-22, protocol v1): expand scan to S&P 500 stratified, pause forward-run.sh and forward-groups.sh, primary scoring swaps into sector ETF, E2 wins overlap with E1 — Reason: 100 events with ~11 reduces gives only 39-55% power; 165-255 events needed
-- Decision: expected return from scenario table no longer gates BUY/NO_TRADE; valuation only sizes position — Reason: base scenario negative in 65/84 replay reports regardless of regime, 1-year value gap vs 60-day window mismatch
-- Decision: stop adding replay dates / tuning rules for 60-day direction — Reason: ablation, A/A'/C, plan D all at coin-flip; pre-registered rule in plan D said stop
-- Decision: moment definitions normalised by each stock's daily volatility, thresholds not tuned to results — Reason: same rule must fit KO and RKLB; avoid data dredging
-- Decision: keep scripts/build-pead-events.py — Reason: insider/congress stats still use its daily control rows
-- Decision: sub-session work shares main checkout, no branches — Reason: user preference to work on main
-
-<!-- handoff:learnings:end -->
+<!--
+维护说明（HTML 注释在载入上下文时会被去掉，不占 token）：
+- 2026-12-04 移除了 context-handoff 插件写入的“Session Learnings”块。该插件 2026-11-21 之后没有再运行，块内的决定停在已停止的 Decision-First，并且在 AGENTS.md 里重复了一份。仍然有效的条目已并入 AGENTS.md 的“硬性约束”“金融研究纪律”“开发协作”。
+- 官方建议：单个文件控制在 200 行以内；定期运行 `/doctor prompt-audit` 查找过期或互相冲突的指令；必须强制的约束用 hook 或代码白名单，不只靠文字。
+-->
