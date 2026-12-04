@@ -120,6 +120,7 @@
 | 9b 混合止损进入纸面结算（**联网核对**：16 个回放计划离场日 16/16 与阶段 A 一致；QCOM、TSLA 在 11-05 按硬止损离场；`score-plans.py` 显示修正） | `plan_math.py`、`scripts/score-plans.py` | 新增 6 个结算测试：盘中触发、隔日跳空、成交当日、缺最低价、`catalyst_event` 与旧记录逐字不变、`hold` 线不受影响；原有计划测试的断言全部没改，只有“默认预算”一条按第 9c 项改成 300 | `tests/test_plan_math.py` `HardStopTests` | 限价成交当天的盘中先后无法知道，按先成交处理（偏保守） |
 | 9e `earnings_follow_levels` | `decision_events.py`、`decision_tools.py`、`server.py` | 12 个新测试含手算例子；**联网核对**：20 个窗口 S1a 事件的 D0 与反应 20/20 与阶段 B 一致；失效位 13/20 相同 | `tests/test_decision_events.py`、[evidence/repo-hygiene-online-check.md](../evidence/repo-hygiene-online-check.md) §1 | 计划须在开盘前冻结，参考价用 D0 收盘；次日跳空高开时失效位比阶段 A 宽（7/20） |
 | 第 9 项后全量测试 1,125 个通过，0 错误 | 本 MVP 全部未提交改动 | 主会话独立复跑 | 本表 | — |
+| 收口后发现并修复：4 条 SEC 缓存记录的正文是半截 JSON（2026-12-03 08:24–10:36Z，urllib 时期，没有 Content-Length 的断连被当作成功）。其中 SNDK 因申报内容没变，之后的正确响应与 12-01 的旧记录相同，查询一直取到较新的坏记录，导致每次扫描都记 `data_missing` | `sec_client.py` 与本地缓存 | 以 `{`/`[` 开头的 JSON 正文必须能完整解析，否则记 `SEC_RESPONSE_TRUNCATED` 并退避重试，不写缓存（新增测试）；4 条坏记录移到 `.local/archive/cache-quarantine-20261204/`（可移回）；SNDK 改走缓存后能正常读取；全量 1,126 个测试通过 | `tests/test_live_tls.py` | 缓存遗留问题：同一请求的内容回到旧版本时，查询仍取“最近获取”的另一条记录。有了正文校验，坏记录不会再写进来，这里只登记，不改缓存逻辑 |
 | 发现：阶段 A 混合止损先查盘中硬止损、后执行已安排的开盘离场，偶尔记成更差的价格 | 窗口 50 个 S1a+S2 事件中 2 次 | 让混合止损看起来更差；不改变任何结论；纸面结算按正确顺序 | evidence §3 | 2019–2025 未重算 |
 
 ## 功能核对（对照 roadmap 与 2026-12-03 复盘）

@@ -66,6 +66,27 @@ class LiveTlsTests(unittest.TestCase):
             self.assertEqual(client.events[0]["transport_error"]["category"], "TLS_CERTIFICATE_VERIFY_FAILED")
             self.assertNotIn("private credential", json.dumps(client.events))
 
+    def test_sec_truncated_json_body_is_retried_and_never_cached(self):
+        from product.mcp.live.sec_client import SecClient, Response, FetchError
+        from product.mcp.live.cache import SnapshotCache
+        url = "https://www.sec.gov/files/company_tickers_exchange.json"
+        with tempfile.TemporaryDirectory() as temp:
+            cache = SnapshotCache(Path(temp))
+            send = Mock(side_effect=[Response(200, b'{"fields": ["cik", "na'), Response(200, b'{"ok": true}')])
+            client = SecClient(cache, user_agent="synthetic contact@example.invalid", transport=send)
+            client.sleep = lambda _: None
+            record = client.fetch(url, max_age_seconds=0)
+            self.assertEqual(cache.read(record), b'{"ok": true}')
+            self.assertEqual(send.call_count, 2)
+            self.assertEqual(client.events[0]["failure_code"], "SEC_RESPONSE_TRUNCATED")
+            send = Mock(return_value=Response(200, b'{"trunc'))
+            client = SecClient(SnapshotCache(Path(temp) / "b"), user_agent="synthetic contact@example.invalid",
+                               transport=send)
+            client.sleep = lambda _: None
+            with self.assertRaisesRegex(FetchError, "SEC_RESPONSE_TRUNCATED"):
+                client.fetch(url, max_age_seconds=0)
+            self.assertEqual(send.call_count, 3)
+
     def test_sec_dropped_body_is_retried_and_oversize_is_rejected(self):
         from curl_cffi.requests.exceptions import RequestException
         from product.mcp.live.sec_client import http_get, SecClient, SecTransportError, FetchError, Response

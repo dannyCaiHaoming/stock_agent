@@ -22,13 +22,12 @@ Skill 包根与阶段能力入口：Claude Code `~/.claude/skills/`，Codex `~/.
 | --- | --- | --- | --- | --- |
 | H1 工程整理与产品对齐策略 v2 | 主会话 + Sonnet 子 Agent（S1–S3） | designs/repo-hygiene.md | 完成（含联网核对），plan 已移除；已提交并推送 | 设计“验证和实施结论”、evidence/repo-hygiene-online-check.md |
 | L1 真实前瞻用例 | 主会话 + 用户 | plans/position-lifecycle-impl.md V | 截至美东 12-03 NVDA 的 Q3 10-Q 未交；截止美东 12-04（出现 NT 10-Q 则顺延到 12-09） | evidence/position-lifecycle-acceptance.md |
-| 前瞻 v2 每日扫描 | 定时任务（待用户设置）；12-04 由主会话手动跑一次（用户同意） | registration-v2.md | 12-04 手动运行 | nodes-v2.jsonl、judgments-v2.jsonl |
+| 前瞻 v2 每日扫描 | 定时任务：12-04 08:23 JST 已自动跑过（日志 `.local/runs/node-watch/logs/daily.log`，扫 12-03，9 个新节点、1 次 RANK：IBM 给出 p_win 17）；同日 10:15 主会话手动补跑一次（0 次调用） | registration-v2.md | 运行中 | nodes-v2.jsonl、judgments-v2.jsonl |
 
 ## 阻塞
 - 无。2026-12-04 凌晨本机曾短暂断网，所有 HTTPS 握手都失败，现已恢复。
 
 ## 待用户决定
-- 前瞻 v2 每日定时怎么设（已给过 launchd 设置提示；一次扫描 30 分钟以上）。
 - ④ 财报前减半：大亏比例从 6.6% 降到 0.9%，代价约每笔少 0.2R；按登记没采用。
 - 已按最新分析对齐（H1 第 9 项，可回退）：新增“财报后跟随”模板（`earnings_follow`，带混合止损）、默认风险预算 0.3%、复核默认不上移止损。用户如要保留 11-28 的 1% 或原浮盈保护写法，改回即可。
 - L2 范围（11-30 提出的修订建议）。

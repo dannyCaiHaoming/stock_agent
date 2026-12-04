@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, UTC
 from email.utils import parsedate_to_datetime
+import json
 import math
 import re
 import socket
@@ -223,6 +224,16 @@ class SecClient:
                     self.failure_code = "SEC_" + transport_error["category"]
                     event.update(status="failed", failure_code=self.failure_code)
                     raise FetchError(self.failure_code)
+            if (response.status == 200 and url.endswith(".json") and isinstance(response.body, bytes)
+                    and response.body.lstrip()[:1] in (b"{", b"[")):
+                # 连接中途断开时，没有 Content-Length 的响应可能“成功”返回半截正文（2026-12-03 urllib 时期写入过 4 条）。
+                # 以 JSON 开头的正文必须能完整解析，否则按传输失败退避重试，绝不写进缓存。
+                try:
+                    json.loads(response.body)
+                except ValueError:
+                    response = Response(0, b"")
+                    event["http_status"] = 200
+                    event["body_invalid"] = True
             if response.status == 200:
                 if not isinstance(response.body, bytes) or len(response.body) > MAX_BYTES:
                     raise FetchError("SEC_RESPONSE_INVALID")
@@ -242,7 +253,8 @@ class SecClient:
                         cache_failure_code=cache_failure,
                     )
                 return record
-            event.update(status="failed", failure_code=f"SEC_HTTP_{response.status}" if response.status else "SEC_TIMEOUT")
+            event.update(status="failed", failure_code=("SEC_RESPONSE_TRUNCATED" if event.get("body_invalid") else
+                                                        f"SEC_HTTP_{response.status}" if response.status else "SEC_TIMEOUT"))
             if self.source_access is not None and response.status in (401, 403, 429):
                 self.failure_code = event["failure_code"]
                 raise FetchError(self.failure_code)
