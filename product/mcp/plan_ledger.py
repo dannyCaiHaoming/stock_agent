@@ -406,11 +406,13 @@ def _read_report(record: dict[str, Any], rid: str) -> tuple[str | None, str]:
 
 # ---------------------------------------------------------------------------------------------- tools
 
-def size_trade_plan(entry_ref: float, price_invalidation: float, risk_budget: float = DEFAULT_RISK_BUDGET) -> dict[str, Any]:
-    """Risk arithmetic for a plan: {"risk_per_share", "shares", "r0"} (read-only, writes nothing)."""
+def size_trade_plan(entry_ref: float, price_invalidation: float, risk_budget: float = DEFAULT_RISK_BUDGET,
+                    entry_high: float | None = None) -> dict[str, Any]:
+    """Risk arithmetic for a plan: {"risk_per_share", "shares", "r0"} (read-only, writes nothing). With entry_high
+    (top of the entry band, display only) also risk_per_share_at_high, risk_at_high, risk_at_high_multiple."""
     from product.deterministic.plan_math import PlanMathError, size_position
     try:
-        return size_position(entry_ref, price_invalidation, risk_budget)
+        return size_position(entry_ref, price_invalidation, risk_budget, entry_high)
     except PlanMathError as exc:
         raise DecisionLogError(str(exc)) from None
 

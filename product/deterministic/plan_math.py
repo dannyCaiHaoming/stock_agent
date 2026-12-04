@@ -48,10 +48,13 @@ def _positive_finite(value: Any, name: str) -> float:
     return float(value)
 
 
-def size_position(entry_ref: float, price_invalidation: float, risk_budget: float) -> dict:
+def size_position(entry_ref: float, price_invalidation: float, risk_budget: float,
+                  entry_high: float | None = None) -> dict:
     """{"risk_per_share", "shares", "r0"}; shares = floor(risk_budget / (entry_ref - price_invalidation)).
     Decimal arithmetic on the shortest repr of the inputs, so 1000 / (10.1 - 10.0) is exactly 10000.
-    Errors: INVALID_NUMBER, STOP_NOT_BELOW_ENTRY, RISK_BUDGET_TOO_SMALL (shares < 1)."""
+    With entry_high (>= entry_ref, display only) also {"risk_per_share_at_high", "risk_at_high",
+    "risk_at_high_multiple"}: the risk if the fill is at the top of the band. shares and r0 do not change.
+    Errors: INVALID_NUMBER, STOP_NOT_BELOW_ENTRY, RISK_BUDGET_TOO_SMALL (shares < 1), ENTRY_HIGH_BELOW_REF."""
     entry = _positive_finite(entry_ref, "entry_ref")
     stop = _positive_finite(price_invalidation, "price_invalidation")
     budget = _positive_finite(risk_budget, "risk_budget")
@@ -62,7 +65,16 @@ def size_position(entry_ref: float, price_invalidation: float, risk_budget: floa
     if shares < 1:
         raise PlanMathError(f"RISK_BUDGET_TOO_SMALL: risk_budget {budget} buys less than one share at risk "
                             f"{per_share} per share")
-    return {"risk_per_share": float(per_share), "shares": shares, "r0": float(per_share * shares)}
+    out = {"risk_per_share": float(per_share), "shares": shares, "r0": float(per_share * shares)}
+    if entry_high is not None:
+        high = _positive_finite(entry_high, "entry_high")
+        if high < entry:
+            raise PlanMathError(f"ENTRY_HIGH_BELOW_REF: entry_high {high} must not be below entry_ref {entry}")
+        per_share_high = Decimal(repr(high)) - Decimal(repr(stop))
+        risk_high = per_share_high * shares
+        out.update({"risk_per_share_at_high": float(per_share_high), "risk_at_high": float(risk_high),
+                    "risk_at_high_multiple": float(round(risk_high / (per_share * shares), 3))})
+    return out
 
 
 # ---------------------------------------------------------------- inputs

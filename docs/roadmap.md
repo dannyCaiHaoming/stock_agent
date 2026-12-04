@@ -30,6 +30,7 @@
 | 历史检验（2019–2025 与 2026-07～11 窗口） | 阶段 A 骨架、阶段 B 与确认轮、大盘过滤、市场节点、R1 八个检验 | **完成**（2026-12-03）；只有组合上限被采用，S1a 弱证据，Agent 判断都未通过 |
 | 策略 v2 | 买入、持有、离场、组合四步的规则与证据层次：[evals/replay/strategy-v2.md](../evals/replay/strategy-v2.md) | **完成**；没有被证实的优势 |
 | 产品入口对齐 | `trade-plan` 新增“财报后跟随”模板（`earnings_follow`，带混合止损）、默认风险 0.3%；`plan-review` 默认不上移止损 | **完成**（2026-12-04） |
+| L1 收口修复与 E1 预期变化证据 | 账本显式传递、入场时点、区间上沿风险；恢复一致预期／社区／新闻采集，`get_estimate_change`；依据 [ChatGPT 与 astra 复核](analysis/review-2026-12-04-chatgpt-astra.md) | **实施中**（2026-12-04）；之后 L2 只评价行为质量 |
 | 前瞻 v2 | `scripts/forward-nodes.py daily`：329 只（106 只 + 标普 500 分层抽样），纸面两本账（A 账策略 v2、B 账突破研究），登记 [registration-v2.md](../evals/forward/node-watch/registration-v2.md) | **运行中**（2026-12-01 起；每日定时 12-04 起自动运行）；2027-03-31 起每季度评估 |
 
 不再做：在 2019–2025 历史样本上继续加检验（已约 50 个登记检验，再加只增加偶然通过）；把 Agent 判断写成因子打分规则。

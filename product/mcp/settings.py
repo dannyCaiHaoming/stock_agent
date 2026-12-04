@@ -28,6 +28,17 @@ def data_dir() -> Path:
     return root
 
 
+def history_dir() -> Path:
+    """Read-only public history root (forward-collected estimates, news, community archives).
+
+    STOCK_AGENT_HISTORY_DIR if set, else <data_dir>/history (previous behaviour). Never created or written here.
+    """
+    configured = os.environ.get("STOCK_AGENT_HISTORY_DIR", "").strip()
+    if configured:
+        return Path(configured).expanduser().resolve()
+    return data_dir() / "history"
+
+
 @lru_cache(maxsize=1)
 def cache() -> SnapshotCache:
     """Shared raw-response cache. Default <repo>/.local/cache, shared by normal use and dev runs."""

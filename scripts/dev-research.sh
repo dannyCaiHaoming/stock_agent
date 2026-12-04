@@ -95,18 +95,22 @@ if [ -n "$review" ]; then
   [ -z "$as_of" ] || prompt="计划复核，历史回放模式：数据截至 ${as_of}，信息截止为 ${as_of} 当天结束（纽约 23:59，含当天收盘后发布的公告），把那一刻当作现在。plan_id ${review}，股票 ${ticker}。按 plan-review Skill 完成并保存，带 as_of 参数的数据工具都传 as_of=${as_of}；计划工具由会话回放设置自动限定。不得使用你对该日期之后事件的记忆。${extra}"
 fi
 export STOCK_AGENT_RUN_MODEL="$model"
+# 公开历史（预期、新闻、社区存档）只读根：数据目录指向本次运行目录，但历史仍读正式存档。
+history_dir="$repo/.local/data/history"
+export STOCK_AGENT_HISTORY_DIR="$history_dir"
 started="$(date -u +%FT%TZ)"
 cd "$repo"
 
 status=0
 if [ "$host" = claude ]; then
   .venv/bin/python - "$run_dir" "$as_of" "$model" <<'PY'
-import json, sys
+import json, os, sys
 run_dir = sys.argv[1]
 config = json.load(open(".mcp.json"))
 env = config["mcpServers"]["stock-data"].setdefault("env", {})
 env["STOCK_AGENT_DATA_DIR"] = run_dir
 env["STOCK_AGENT_RUN_MODEL"] = sys.argv[3]
+env["STOCK_AGENT_HISTORY_DIR"] = os.environ["STOCK_AGENT_HISTORY_DIR"]
 if sys.argv[2]:
     env["STOCK_AGENT_REPLAY_AS_OF"] = sys.argv[2]
 json.dump(config, open(f"{run_dir}/mcp.json", "w"), indent=2)
@@ -134,7 +138,7 @@ else
   # project_doc_max_bytes=0：不加载 AGENTS.md（开发规则与研究结论不进入产品运行）。
   codex exec --skip-git-repo-check -s workspace-write -m "$model" \
     -c memories.use_memories=false -c memories.generate_memories=false -c project_doc_max_bytes=0 \
-    -c "mcp_servers.stock_data.env.STOCK_AGENT_DATA_DIR=\"$run_dir\"" -c "mcp_servers.stock_data.env.STOCK_AGENT_RUN_MODEL=\"$model\"" ${replay_args[@]+"${replay_args[@]}"} \
+    -c "mcp_servers.stock_data.env.STOCK_AGENT_DATA_DIR=\"$run_dir\"" -c "mcp_servers.stock_data.env.STOCK_AGENT_RUN_MODEL=\"$model\"" -c "mcp_servers.stock_data.env.STOCK_AGENT_HISTORY_DIR=\"$history_dir\"" ${replay_args[@]+"${replay_args[@]}"} \
     "$prompt" < /dev/null > "$run_dir/transcript.log" 2>&1 || status=$?
 fi
 

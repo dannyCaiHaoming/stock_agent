@@ -441,6 +441,26 @@ def get_attention_snapshot(ticker: str, days: int = 7, as_of: str | None = None)
 
 @server.tool(annotations=READ_ONLY)
 @explain_errors
+@point_in_time
+def get_estimate_change(ticker: str, period_end: str, period_kind: str, before_at: str,
+                        as_of: str | None = None) -> dict:
+    """Analyst EPS and revenue estimate for ONE fiscal period before vs after an event, from the forward-collected
+    Yahoo estimates archive (source_id yahoo-estimates-archive). period_end = archive end_date (YYYY-MM-DD);
+    period_kind = quarter | year (a quarter and a year ending the same day are separate); before_at = event time
+    (ISO with timezone; a bare date = that day 00:00 New York). Rows are matched on (period_kind, end_date), never
+    on the rolling 0q/+1q label, so a quarter rollover is not read as a revision. before = last observation
+    retrieved before before_at, after = last one in [before_at, as_of]; only rows retrieved by as_of are used.
+    Returns status (OK | NO_ARCHIVE | NO_OBSERVATION_BEFORE | NO_OBSERVATION_AFTER | PERIOD_NOT_FOUND |
+    SAME_SNAPSHOT), before/after {retrieved_at, snapshot_date, period, end_date, eps_avg/low/high/analysts,
+    revenue_avg/analysts, raw_content_hash}, change {eps_abs, eps_pct, revenue_abs, revenue_pct, analysts_delta}
+    (null unless OK; pct in percent), gap_days, corrupt_rows_skipped, notes. The two ends are usually days apart:
+    the change is a net change over that span, not proof of which news caused it. Missing or stale: state the date
+    and reason, do not treat it as new evidence."""
+    return context_state_tools.get_estimate_change(ticker, period_end, period_kind, before_at, as_of=as_of)
+
+
+@server.tool(annotations=READ_ONLY)
+@explain_errors
 def implied_assumption(price: str, shares: str, net_cash: str, revenue: str, period: str,
                        evidence_refs: list[str], operating_margin: str | None = None,
                        valuation_multiple: str | None = None) -> dict:
@@ -589,7 +609,9 @@ def earnings_follow_levels(ticker: str, as_of: str | None = None) -> dict:
     stop_raw = D0 low; stop_bounded = entry_ref minus (entry_ref - D0 low) limited to [1 sigma, 4 sigma] x entry_ref;
     bound_applied = none | widened_to_1sigma | tightened_to_4sigma; hard_stop_preview = entry_ref - 2 x (entry_ref -
     stop_bounded), an estimate only (settlement uses the fill price). Only `qualifies and d0_is_last_session` fits
-    the "enter at next open" condition. No sector mapping or no recent earnings -> eligible=false with reason."""
+    the "enter at next open" condition. Also returns entry_window (before_next_open | missed_next_open |
+    session_unknown), next_open_at and entry_window_source: only before_next_open lets you enter under this
+    template; missed_next_open or session_unknown means the next-open entry is not available. No sector mapping or no recent earnings -> eligible=false with reason."""
     return decision_tools.earnings_follow_levels(ticker, as_of=as_of)
 
 
@@ -605,12 +627,15 @@ def get_prior_trade_decision(ticker: str, before: str | None = None) -> dict:
 
 @server.tool(annotations=READ_ONLY)
 @explain_errors
-def size_trade_plan(entry_ref: float, price_invalidation: float, risk_budget: float = 300) -> dict:
+def size_trade_plan(entry_ref: float, price_invalidation: float, risk_budget: float = 300,
+                    entry_high: float | None = None) -> dict:
     """Position size for a trade plan: shares = floor(risk_budget / (entry_ref - price_invalidation)), r0 = risk per
     share x shares (the budgeted loss if the stop fills exactly; a gap below it loses more). Returns
-    {risk_per_share, shares, r0}. Errors: INVALID_NUMBER, STOP_NOT_BELOW_ENTRY, RISK_BUDGET_TOO_SMALL. save_trade_plan
+    {risk_per_share, shares, r0}. Optional entry_high (top of the entry range, >= entry_ref) also returns
+    risk_per_share_at_high, risk_at_high and risk_at_high_multiple (risk if filled at entry_high vs the budget).
+    Errors: INVALID_NUMBER, STOP_NOT_BELOW_ENTRY, RISK_BUDGET_TOO_SMALL, ENTRY_HIGH_BELOW_REF. save_trade_plan
     recomputes this itself; call this first to see the size before writing the card."""
-    return plan_ledger.size_trade_plan(entry_ref, price_invalidation, risk_budget)
+    return plan_ledger.size_trade_plan(entry_ref, price_invalidation, risk_budget, entry_high=entry_high)
 
 
 @server.tool(annotations=LOCAL_WRITE)

@@ -6,11 +6,11 @@
 本文件由主会话维护；子会话返回本区结果和状态，不更新此处。
 
 ## 当前焦点
-- 当前 MVP／任务：L1 真实前瞻用例（[designs/position-lifecycle.md](designs/position-lifecycle.md)“验收”）；前瞻 v2 每日扫描在运行（[registration-v2.md](../evals/forward/node-watch/registration-v2.md)）。
+- 当前 MVP／任务：L1 收口修复（[designs/position-lifecycle.md](designs/position-lifecycle.md)“L1 收口修复”）与 E1 预期变化证据（[designs/expectation-evidence.md](designs/expectation-evidence.md)）已实现、离线验收通过；之后是 L1 真实前瞻用例（同一子设计“验收”的新执行步骤）。依据：[ChatGPT 与 astra 复核](../docs/analysis/review-2026-12-04-chatgpt-astra.md)，用户 2026-12-04 选择了 §5 的全部推荐项。前瞻 v2 每日扫描在运行。
 - 核心目标：用户用一笔真实机会走完“计划 → 公开事件 → 复核 → 结算”，结算可手算。
-- 当前环节：L1 等待时点（NVDA 的 Q3 10-Q）；H1 第 10、11 项已提交并推送（用户 2026-12-04 同意）。
+- 当前环节：L1 收口修复与 E1 已提交并推送（用户 2026-12-04 同意）；采集恢复待连续两个交易日确认；L1 等待 NVDA 的 Q3 10-Q。
 - 最新有效设计与活动 plan：总设计 [design.md](design.md)（§0 当前位置与 MVP 表）；无活动 plan。
-- 最近已核对的代码基线与相关未提交改动：`main` 含 H1 第 11 项的提交，已推送到 origin；无相关未提交改动。
+- 最近已核对的代码基线与相关未提交改动：`main` ff9a159（已推送）；L1 收口修复与 E1 已提交并推送，全量测试 1,154 个 0 失败；无相关未提交改动。
 - 项目文档入口：[README 文档地图](../README.md#文档地图)。
 - 项目有效指令与 Skill 主入口：[AGENTS.md](../AGENTS.md)“开发协作”；Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`。
 - Skill 包根与已核实的阶段能力入口：`~/.claude/skills/`（同包根：`fucxxx-codex-spec-design`、`-plan`、`-init`）。2026-12-04 实际读取主入口、`references/closeout.md`、`references/design-and-plan.md` 与四份模板。Codex 侧 `~/.codex/skills/` 本次未核实。
@@ -19,6 +19,7 @@
 | 工作 | 执行上下文／真实 ID | 工作区 | 活动 plan／任务依据 | 当前状态 | 交付／证据位置 |
 | --- | --- | --- | --- | --- | --- |
 | L1 真实前瞻用例 | 主会话 + 用户 | 主工作区 | 子设计“验收”的执行步骤 | 截至美东 12-03，NVDA 的 Q3 10-Q 未交；截止日美东 12-04（出现 NT 10-Q 则顺延到 12-09） | [evidence/position-lifecycle-acceptance.md](evidence/position-lifecycle-acceptance.md) |
+| 每日采集（一致预期、社区、新闻，原 106 只） | T3 定时任务 `stock_agent 每日采集`（周二至周六 06:40 JST，首次 12-05） | 主工作区 | E1 设计第 1 项 | 12-04 主会话手动补跑：预期 106 只、社区（6 只 unsupported）已写；新闻部分第一次被 10 分钟上限打断，单独重跑后 147/212 成功、65 次 `IncompleteRead`；定时任务提示已改为后台运行、30 分钟上限 | `.local/data/history/`；日志 `snapshot-run.log`、`news-run.log` |
 | 前瞻 v2 每日扫描 | 用户设置的定时任务（12-04 08:23 JST 已自动运行，扫 12-03：9 个新节点、1 次 RANK，IBM p_win 17） | 主工作区 | registration-v2.md | 运行中 | `evals/forward/node-watch/nodes-v2.jsonl`、`judgments-v2.jsonl`；日志 `.local/runs/node-watch/logs/daily.log` |
 
 ## 待处理
@@ -27,23 +28,27 @@
   - 已按策略 v2 改的默认风险 0.3% 与“复核默认不上移止损”是否保留（可回退）；
   - L2 范围（11-30 提出的修订建议）；
   - `.local/archive/` 里两个归档包（共 353M）是否永久删除；
-  - 在 Codex App 中停用 automation `stock-agent-2`。
+  - 在 Codex App 中停用 automation `stock-agent-2`（旧每周预测）与 `stock-agent`（旧采集，已由 T3 定时任务取代，避免重复写入）。
+  - moomoo 新闻采集 65/212 次 `IncompleteRead`（与 12-03 SEC 同类断连）：是否像 SEC 一样把传输换成 curl_cffi。
 - 实际阻塞：无。
 - 待清理资源：`.local/archive/`（等用户决定）；`.local/archive/cache-quarantine-20261204/` 的 4 条坏缓存记录（确认不需要后可删）。
 
 ## 下一步
-- 下一项具体动作及前提：美东 12-04 之后查 NVDA 的 10-Q；交了就和用户一起按子设计“验收”的步骤跑真实前瞻用例，回填验收记录后 L1 收口。
+- 下一项具体动作及前提：
+  1. 12-05、12-08 两次定时采集后核对写入（E1 采集验收）。
+  2. 美东 12-04 之后查 NVDA 的 10-Q；交了就和用户一起按子设计“验收”的新执行步骤（账本显式传递）跑真实前瞻用例，计划时用 `earnings_follow_levels` 的 `entry_window`、`size_trade_plan` 的 `entry_high`，涉及预期时用 `get_estimate_change`（这一次也就是 E1 的产品验收）。先重新核算 L1 调用余量。回填验收记录后 L1 收口。
+  3. L1 收口后提交 L2 登记（E1 设计里的实验卡）。
 - 每个交易日收盘后：定时任务跑 `scripts/forward-nodes.py daily`。留意第一次出现的 S1a 是否进了 A 账，CAUSE、HOLD、MARKET 是否第一次触发。
-- 2027-03-31 起每季度评估前瞻 v2：⑥突破概率排序、③持有中跌破、A 账成绩。
+- 2027-03-31 起每季度评估前瞻 v2：⑥突破概率排序、③持有中跌破、A 账成绩。评估前先处理并披露 astra 指出的问题（[复核与设计](../docs/analysis/review-2026-12-04-chatgpt-astra.md) §2.4）：12-01 两个概率晚于模拟入场；基础资料包的 8-K 截止为当天 23:59（可能含盘后）；B 账成员未与有效预测取交集；调用计数按逻辑调用。改冻结输入或判据就另起版本。
 - 谁负责：主会话；真实前瞻用例需要用户参与。
 - 当前授权允许继续到哪里：只读查询与前瞻扫描可以直接做；commit、push 与永久删除各自等用户决定。
 - 运行前提：首次联网跑批量脚本（score-*、build-*、关键时刻）时，约 4,100 个陈旧缓存 key 会各重新下载一次补末日行，可能触发 Yahoo 限流。检验脚本按 `.local/runs/<实验>/` 的路径写，仓库内快照在 `evals/replay/lab/`，重跑前复制回去。
 
 ## 收口状态
-- 子 design／总 design 已回写位置：H1 第 10、11 项写在 [designs/repo-hygiene.md](designs/repo-hygiene.md)；总设计 §0、L1 子设计“返工 1–5 补充的规则”与“验收”已更新。
+- 子 design／总 design 已回写位置：L1 收口修复与结论写进 L1 子设计；E1 新子设计含实施结论；总设计 §0 MVP 表与 roadmap 已加 E1 行。
 - 文档入口同步情况：README（简介、使用、安装、目录表、文档地图）、AGENTS.md（重排并新增常用命令与金融研究纪律）、CLAUDE.md、roadmap 已同步；PRODUCT.md 并入总设计 §2、§3.9、§3.11、§7 后存档。
-- 活动 plan 是否已移除：是，`plans/` 为空。
-- 子会话归档与临时资源清理的实际结果：本轮没有子会话；链接改写脚本在 `.local/runs/doc-tidy-20261204/`。
-- commit／push／发布的实际状态及用户决定：H1 第 1–9 项与 SEC 修复已提交并推送（3b25e3b、f6c7ab3）；第 10 项（18a01db）与第 11 项已提交并推送。
+- 活动 plan 是否已移除：`plans/l1-close-impl.md`、`plans/expectation-evidence-impl.md` 已执行完、结论已回写设计，已移除。
+- 子会话归档与临时资源清理的实际结果：两个 Sonnet 子 Agent（S1 L1 收口、S2 E1）已结束；astra 复核产物在 `.local/runs/astra-review-20261204/`，ChatGPT 原文在 `.local/runs/chatgpt-share-20261204/`。
+- commit／push／发布的实际状态及用户决定：H1 第 1–9 项与 SEC 修复已提交并推送（3b25e3b、f6c7ab3）；第 10 项（18a01db）与第 11 项（ff9a159）已提交并推送；L1 收口修复与 E1 已提交并推送。
 
 新会话应核对实际环境后继续。已结束工作从活动表移除；本文件保留当前状态，不累积逐轮日志，不替代设计或证据。

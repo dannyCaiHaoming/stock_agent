@@ -26,7 +26,7 @@ def _derived_dir() -> Path:
 
 
 def _history_dir() -> Path:
-    return settings.data_dir() / "history"
+    return settings.history_dir()
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -255,7 +255,7 @@ def _post_text(p: dict) -> str:
     return _strip(p.get("title") or "") + " " + _strip(p.get("text") or "")
 
 
-def _news(symbol: str, cutoff: datetime, limit: int = 15) -> dict | None:
+def _news(symbol: str, cutoff: datetime, limit: int = 15, days: int = 7) -> dict | None:
     root = _history_dir() / "news"
     if not root.is_dir():
         return None
@@ -267,6 +267,8 @@ def _news(symbol: str, cutoff: datetime, limit: int = 15) -> dict | None:
             if ts and (nid not in first_seen or ts < first_seen[nid]):
                 first_seen[nid] = ts
     items: dict[str, dict] = {}
+    last_seen: datetime | None = None
+    floor = cutoff - timedelta(days=days)
     files = [p for p in sorted(root.glob("*.jsonl")) if p.name != "first-seen.jsonl"]
     for path in files:
         for row in _read_jsonl(path):
@@ -276,7 +278,12 @@ def _news(symbol: str, cutoff: datetime, limit: int = 15) -> dict | None:
                 nid = str(it.get("news_id"))
                 seen = first_seen.get(nid) or row["retrieved_at"]
                 pub = (it.get("publish_time") or {}).get("utc")
-                if _parse_utc(seen) > cutoff or (pub and _parse_utc(pub) > cutoff) or nid in items:
+                if _parse_utc(seen) > cutoff or (pub and _parse_utc(pub) > cutoff):
+                    continue
+                seen_dt = _parse_utc(seen)
+                if last_seen is None or seen_dt > last_seen:
+                    last_seen = seen_dt
+                if nid in items or seen_dt < floor:
                     continue
                 items[nid] = {"news_id": nid, "title": it.get("title_clean"), "publish_time": pub,
                               "first_seen_at": seen, "domain": it.get("domain"), "url": it.get("url"),
@@ -284,8 +291,13 @@ def _news(symbol: str, cutoff: datetime, limit: int = 15) -> dict | None:
     if not files:
         return None
     ordered = sorted(items.values(), key=lambda x: x["publish_time"] or "", reverse=True)
+    stale_days = (cutoff.astimezone(NEW_YORK).date() - last_seen.astimezone(NEW_YORK).date()).days if last_seen else None
     return {"count_known": len(ordered), "recent": ordered[:limit],
-            "archive_first_file": files[0].stem, "note": "titles/URLs only; third-party headlines, reference only"}
+            "archive_first_file": files[0].stem,
+            "news_archive_last_seen": last_seen.isoformat().replace("+00:00", "Z") if last_seen else None,
+            "news_stale_days": stale_days,
+            "note": "titles/URLs only; third-party headlines, reference only; recent = first seen within the last "
+                    f"{days} days before as_of"}
 
 
 def get_attention_snapshot(ticker: str, days: int = 7, as_of: str | None = None) -> dict[str, Any]:
@@ -304,11 +316,14 @@ def get_attention_snapshot(ticker: str, days: int = 7, as_of: str | None = None)
     result: dict[str, Any] = {"ticker": symbol, "as_of": cutoff.isoformat(), "notes": notes}
     if not posts:
         result["community"] = None
-        result["news"] = _news(symbol, cutoff)
+        result["news"] = _news(symbol, cutoff, days=days)
         notes.append("NO_COMMUNITY_POSTS_AT_CUTOFF")
         return result
     last24 = _rate(posts, intervals, now - 86400, now)
     window = _rate(posts, intervals, now - days * 86400, now)
+    if last24["covered_hours"] == 0:
+        last24["coverage"] = "no_coverage"
+        notes.append("COMMUNITY_NO_COVERAGE: no archived snapshot covers the last 24h; this is missing data, not zero attention")
     # Own-history distribution: 24h windows ending at each earlier snapshot, with >= 12 covered hours.
     history = []
     for end in sorted(set(retrievals)):
@@ -346,9 +361,147 @@ def get_attention_snapshot(ticker: str, days: int = 7, as_of: str | None = None)
         "recent_titles": [{"publish_time": datetime.fromtimestamp(p["_t"], UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                            "title": (_strip(p.get("title") or "") or _strip(p.get("text") or ""))[:140].strip()}
                           for p in in_window[:10]]}
-    result["news"] = _news(symbol, cutoff)
+    result["news"] = _news(symbol, cutoff, days=days)
     if result["news"] is None:
         notes.append("NEWS_ARCHIVE_ABSENT: .local/data/history/news/ not found; no news headlines returned")
+    return result
+
+
+def _read_jsonl_counting(path: Path) -> tuple[list[dict], int]:
+    rows, corrupt = [], 0
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            corrupt += 1
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+        else:
+            corrupt += 1
+    return rows, corrupt
+
+
+def _parse_before_at(value: str) -> datetime:
+    text = str(value or "").strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return datetime.combine(date.fromisoformat(text), datetime.min.time(), tzinfo=NEW_YORK)
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        raise DataToolError(f"BEFORE_AT_INVALID: {value!r} (use YYYY-MM-DD or an ISO time with timezone)") from None
+    if parsed.tzinfo is None:
+        raise DataToolError(f"BEFORE_AT_INVALID: {value!r} has no timezone; add Z or an offset, or pass a bare date")
+    return parsed.astimezone(UTC)
+
+
+def _estimate_point(row: dict, est: dict, retrieved: datetime) -> dict[str, Any]:
+    eps = est.get("eps_estimate") or {}
+    rev = est.get("revenue_estimate") or {}
+    return {"retrieved_at": row["retrieved_at"], "snapshot_date": row.get("snapshot_date"), "period": est.get("period"),
+            "end_date": est.get("end_date"), "eps_avg": eps.get("avg"), "eps_low": eps.get("low"),
+            "eps_high": eps.get("high"), "eps_analysts": eps.get("numberOfAnalysts"),
+            "revenue_avg": rev.get("avg"), "revenue_analysts": rev.get("numberOfAnalysts"),
+            "raw_content_hash": row.get("raw_content_hash"), "_t": retrieved}
+
+
+def _diff(before: Any, after: Any) -> tuple[float | None, float | None]:
+    if not isinstance(before, (int, float)) or not isinstance(after, (int, float)):
+        return None, None
+    abs_change = after - before
+    return abs_change, (abs_change / before * 100 if before else None)
+
+
+def get_estimate_change(ticker: str, period_end: str, period_kind: str, before_at: str,
+                        as_of: str | None = None) -> dict[str, Any]:
+    """Analyst EPS/revenue estimate for one fiscal period, before vs after an event time, from the forward-collected
+    Yahoo estimates archive. Matches rows on (period_kind, end_date) only, never on the rolling 0q/+1q label."""
+    symbol = ticker.strip().upper()
+    if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", symbol):
+        raise DataToolError(f"TICKER_INVALID: {ticker!r}")
+    kind = str(period_kind).strip().lower()
+    if kind not in ("quarter", "year"):
+        raise DataToolError(f"PERIOD_KIND_INVALID: {period_kind!r} (use quarter or year)")
+    try:
+        date.fromisoformat(str(period_end))
+    except ValueError:
+        raise DataToolError(f"PERIOD_END_INVALID: {period_end!r} (use YYYY-MM-DD)") from None
+    event = _parse_before_at(before_at)
+    cutoff = _cutoff(as_of)
+    suffix = "q" if kind == "quarter" else "y"
+
+    root = _history_dir() / "estimates"
+    corrupt = 0
+    rows: list[tuple[datetime, dict]] = []
+    if root.is_dir():
+        for path in sorted(root.glob("*.jsonl")):
+            file_rows, bad = _read_jsonl_counting(path)
+            corrupt += bad
+            for row in file_rows:
+                if row.get("ticker") != symbol:
+                    continue
+                try:
+                    retrieved = _parse_utc(row["retrieved_at"])
+                except (KeyError, TypeError, ValueError):
+                    corrupt += 1
+                    continue
+                if not isinstance(row.get("estimates"), list):
+                    corrupt += 1
+                    continue
+                rows.append((retrieved, row))
+    rows.sort(key=lambda x: x[0])
+
+    result: dict[str, Any] = {
+        "ticker": symbol, "period_kind": kind, "period_end": str(period_end), "before_at": event.isoformat(),
+        "as_of": cutoff.isoformat(), "source_id": "yahoo-estimates-archive", "status": None, "before": None,
+        "after": None, "change": None, "gap_days": None, "corrupt_rows_skipped": corrupt,
+        "notes": ["Two ends are usually days apart: this is the net change over that span, not evidence of which "
+                  "news item caused it. eps_pct and revenue_pct are in percent; null when the base is 0 or missing.",
+                  "Matched on (period_kind, end_date), never on the rolling 0q/+1q label."]}
+    if not rows:
+        result["status"] = "NO_ARCHIVE"
+        return result
+
+    visible = [(t, r) for t, r in rows if t <= cutoff]
+    pre = [(t, r) for t, r in visible if t < event]
+    post = [(t, r) for t, r in visible if t >= event]
+
+    def last_match(group: list[tuple[datetime, dict]]) -> dict[str, Any] | None:
+        for t, row in reversed(group):
+            for est in row["estimates"]:
+                if (isinstance(est, dict) and str(est.get("period", "")).endswith(suffix)
+                        and est.get("end_date") == str(period_end)):
+                    return _estimate_point(row, est, t)
+        return None
+
+    if not pre:
+        result["status"] = "NO_OBSERVATION_BEFORE"
+        return result
+    if not post:
+        result["status"] = "NO_OBSERVATION_AFTER"
+        return result
+    before, after = last_match(pre), last_match(post)
+    for key, point in (("before", before), ("after", after)):
+        if point is not None:
+            result[key] = {k: v for k, v in point.items() if k != "_t"}
+    if before is None or after is None:
+        result["status"] = "PERIOD_NOT_FOUND"
+        return result
+    result["gap_days"] = round((after["_t"] - before["_t"]).total_seconds() / 86400, 2)
+    if before["raw_content_hash"] and before["raw_content_hash"] == after["raw_content_hash"]:
+        result["status"] = "SAME_SNAPSHOT"
+        return result
+    eps_abs, eps_pct = _diff(before["eps_avg"], after["eps_avg"])
+    rev_abs, rev_pct = _diff(before["revenue_avg"], after["revenue_avg"])
+    delta = None
+    if isinstance(before["eps_analysts"], (int, float)) and isinstance(after["eps_analysts"], (int, float)):
+        delta = after["eps_analysts"] - before["eps_analysts"]
+    result["change"] = {"eps_abs": eps_abs, "eps_pct": eps_pct, "revenue_abs": rev_abs, "revenue_pct": rev_pct,
+                        "analysts_delta": delta}
+    result["status"] = "OK"
     return result
 
 

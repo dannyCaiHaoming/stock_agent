@@ -269,6 +269,7 @@ class ScorePlansCase(Base):
         self.assertIn("REFUSED", err.getvalue())
 
     def test_empty_ledger(self):
+        (self.root / "trade_plans.jsonl").write_text("", encoding="utf-8")   # existing but empty; a missing file is an error
         code, text = self.run_script("--as-of", "2026-04-10")
         self.assertEqual(code, 0)
         self.assertIn("（无计划）", text)

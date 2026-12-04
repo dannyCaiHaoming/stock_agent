@@ -14,7 +14,7 @@ cap 到期（as_of >= cap_date）才按 cap 收盘离场；未到期的计划按
 都不进报告与漏斗。取价带 as_of（还原评分日之后的拆股），评分日及之前的拆股由脚本还原为当时每股口径，
 窗口内的拆股由 plan_math 判为不可结算；比例无法解析的拆股（评分日前后都算，评分日之后的由取价工具只报次数）
 使该股冻结日之后的计划不可结算（价格口径未知）。行情整理（plan_math.as_traded）与 get_trade_plan 的 position_status 共用。
-退出码：0 正常；1 有取价失败或结算失败；2 无法取得 SPY 日历（拒绝评分）。
+退出码：0 正常；1 有取价失败或结算失败；2 无法取得 SPY 日历（拒绝评分），或 --plans 文件不存在（PLANS_NOT_FOUND）。
 """
 
 from __future__ import annotations
@@ -401,7 +401,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     as_of = args.as_of or default_as_of()
     date.fromisoformat(as_of)
-    rows = read_ledger(args.plans) if args.plans.exists() else []
+    if not args.plans.is_file():
+        print(f"PLANS_NOT_FOUND: {args.plans}", file=sys.stderr)
+        return 2
+    rows = read_ledger(args.plans)
     try:
         text, code = score(rows, as_of, source=str(args.plans))
     except SystemExit as exc:

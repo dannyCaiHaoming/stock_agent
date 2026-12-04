@@ -133,6 +133,30 @@ class AttentionTest(Base):
         out = cst.get_attention_snapshot("NVDA", as_of="2026-10-21T20:00:00Z")
         self.assertEqual({n["news_id"] for n in out["news"]["recent"]}, {"a", "b"})
 
+    def test_stale_news_excluded_and_no_coverage_flagged(self):
+        t0 = datetime(2026, 10, 21, 12, 0, tzinfo=UTC)
+        write_jsonl(self.history / "community" / "2026-10-21.jsonl", [self.snapshot(t0, [("1", t0.timestamp() - 60)], span_start=t0.timestamp() - 6 * 3600)])
+        item = lambda nid: {"news_id": nid, "title_clean": f"headline {nid}", "publish_time": {"utc": "2026-10-21T10:00:00Z"},
+                            "url": "http://x", "domain": "x", "news_type": 1}
+        write_jsonl(self.history / "news" / "2026-10-21.jsonl", [
+            {"ticker": "NVDA", "retrieved_at": "2026-10-21T15:00:00Z", "items": [item("a"), item("b")]}])
+        write_jsonl(self.history / "news" / "first-seen.jsonl", [
+            {"news_id": "a", "first_seen_at": "2026-10-21T12:00:00Z"}, {"news_id": "b", "first_seen_at": "2026-10-15T00:00:00Z"}])
+        out = cst.get_attention_snapshot("NVDA", days=7, as_of="2026-10-21T20:00:00Z")
+        self.assertEqual({n["news_id"] for n in out["news"]["recent"]}, {"a", "b"})  # both within 7 days
+        out = cst.get_attention_snapshot("NVDA", days=3, as_of="2026-10-21T20:00:00Z")
+        self.assertEqual([n["news_id"] for n in out["news"]["recent"]], ["a"])  # b first seen 6 days earlier
+        self.assertEqual(out["news"]["news_archive_last_seen"], "2026-10-21T12:00:00Z")
+        self.assertEqual(out["news"]["news_stale_days"], 0)
+        self.assertNotIn("coverage", out["community"]["last_24h"])
+        # Ten days later with no new collection: old headlines drop out, staleness is reported, community has no coverage.
+        late = cst.get_attention_snapshot("NVDA", days=7, as_of="2026-10-31T20:00:00Z")
+        self.assertEqual(late["news"]["recent"], [])
+        self.assertEqual(late["news"]["news_stale_days"], 10)
+        self.assertEqual(late["community"]["last_24h"]["coverage"], "no_coverage")
+        self.assertEqual(late["community"]["last_24h"]["covered_hours"], 0)
+        self.assertTrue(any("COMMUNITY_NO_COVERAGE" in n for n in late["notes"]))
+
 
 if __name__ == "__main__":
     unittest.main()

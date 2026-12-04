@@ -1017,8 +1017,16 @@ class ThesisViewTests(LedgerCase):
         review = view["reviews"][0]
         self.assertEqual((review["thesis_verdict"], review["reviewed_at_effective"]), ("weakened", "2026-03-07T04:59:59Z"))
         self.assertEqual([e["kind"] for e in review["evidence"]], ["filing"])  # the price item is dropped
-        self.assertNotIn("110", json.dumps(view))
-        self.assertNotIn("104", json.dumps(view))
+        # ids are hashes and may contain any digits; check the price numbers only outside id fields
+        def drop_ids(o):
+            if isinstance(o, dict):
+                return {k: drop_ids(v) for k, v in o.items() if not k.endswith("_id")}
+            if isinstance(o, list):
+                return [drop_ids(v) for v in o]
+            return o
+        dumped = json.dumps(drop_ids(view))
+        self.assertNotIn("110", dumped)
+        self.assertNotIn("104", dumped)
 
     def test_full_view_is_unchanged_and_view_is_validated(self):
         plan = self.save()

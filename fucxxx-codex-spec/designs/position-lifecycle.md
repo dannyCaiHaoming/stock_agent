@@ -1,7 +1,7 @@
 # MVP L1：交易计划生命周期——可用性
 
 总设计依据：[总设计](../design.md) §3–§5
-设计：已定（§8 已由用户回答，2026-11-28；返工 1–5 的规则已并入本文）；实现：完成（返工 5 次，最后一次 a276755，2026-11-29）；验收：三个固定用例通过，真实前瞻用例（NVDA）待做
+设计：已定（§8 已由用户回答，2026-11-28；返工 1–5 的规则已并入本文）；实现：完成（返工 5 次，最后一次 a276755，2026-11-29）；验收：三个固定用例通过，真实前瞻用例（NVDA）待做；“L1 收口修复”（2026-12-04 追加）实现完成、离线验收通过
 更新时间：2026-12-04（JST）
 
 ## 当前核心目标
@@ -131,6 +131,28 @@
 - **`plan-review` 浮盈保护**改为默认不上移失效位；`earnings_follow` 计划的跌破平台、遇到财报都不作离场理由。
 - 限制：`earnings_follow_levels` 把 D0 最低价换算到复权口径，只在 D0 为最近收盘日时与实际成交价口径一致（Skill 只在这时使用）。入场参考价用 D0 收盘，阶段 A 用的是次日开盘，所以次日跳空高开时失效位比阶段 A 宽（窗口 20 例中 7 例）。联网核对见 `evidence/repo-hygiene-online-check.md`。
 
+### L1 收口修复（2026-12-04，来自 [复核与设计](../../docs/analysis/review-2026-12-04-chatgpt-astra.md) §2.1、§2.5、§3、§4 MVP 1）
+作用：保证真实用例的冻结、复核、结算落在同一本账上；不让手动财报模板在已经错过下一开盘时仍然可用；让用户在冻结前看到按区间上沿成交时的实际风险（LRCX 一笔，参考价 240.85，实际成交 245.01，每股风险从 15.85 扩大到约 20，再遇跳空，结算 −2.43R）。四处改动都不改变冻结字段、R0 或历史结算。
+
+1. **账本传递**（只改文字）：真实用例按下文“验收”的执行步骤显式传账本。不从 `.local/runs/` 的 131 个运行目录里挑结果，也不把实验账本并入正式账本。
+2. **`scripts/score-plans.py`**：`--plans` 指向的文件（含默认路径）不存在时，stderr 打印 `PLANS_NOT_FOUND: <路径>`，以退出码 2 结束，不写 `--out`。空文件和只有 `wait`、`not_formed` 的文件都是合法账本，照常输出候选漏斗。
+3. **`earnings_follow_levels` 新增入场时点**：
+   - 原有 `qualifies`、`d0_is_last_session` 不变；
+   - 新增 `entry_window`，取值三种：
+     - `before_next_open`：D0 是最近一个完成交易日，且截止时刻早于下一个常规交易日纽约 09:30；
+     - `missed_next_open`：截止时刻已过下一个常规开盘，或价格数据里已有 D0 之后的交易日（含未收盘的当日行）；
+     - `session_unknown`：交易日历不可用，或数据陈旧无法判断。
+   - 另外返回 `next_open_at`（ISO，取不到为 `null`）和 `entry_window_source`。
+   - 交易日历用已有依赖 `exchange-calendars`（XNYS），不可用时退回 `session_unknown`，不猜测。“已有 D0 之后的日期”按原始价格响应判断，包含被 `last_row_incomplete_session` 丢掉的当日行。`d0_is_last_session` 为假、截止又早于下一开盘的矛盾组合判 `session_unknown`，仍返回 `next_open_at`。截止时刻：实时取当前时间；回放 `as_of` 的裸日期视为该日纽约 23:59:59。
+   - `trade-plan` 只在 `before_next_open` 时用这个模板，其他两种写明原因后放弃或改用催化事件模板。
+4. **`size_trade_plan` 新增可选 `entry_high`**：
+   - 不给时，返回值逐字不变；
+   - 给出且 ≥ `entry_ref` 时，另外返回 `risk_per_share_at_high = entry_high − price_invalidation`、`risk_at_high = risk_per_share_at_high × shares`、`risk_at_high_multiple = risk_at_high / r0`；
+   - `entry_high < entry_ref` 返回 `ENTRY_HIGH_BELOW_REF`；
+   - 只作展示，不自动拒绝；`save_trade_plan` 的股数与 R0 计算不变。
+   - `trade-plan` 在风险一段写出“按区间上沿成交时实际承担约 X 美元（R0 的 Y 倍），跳空或费用还可能更多”。
+5. **手动 `earnings_follow` 与前瞻 A 账的差异**写入限制，不强行对齐：入场价（D0 收盘参考、限价 1–2 日 vs 次日开盘）、止损基准、期限（87 个日历日 vs 60 个交易日）、板块映射与候选排序都不同。A 账检验的是登记策略，不为手动入口背书。
+
 ### MCP 工具（`product/mcp/server.py`，一名实现者负责注册）
 `size_trade_plan(entry_ref, price_invalidation, risk_budget=300)`（只读）、`earnings_follow_levels(ticker, as_of?)`（只读）、`save_plan_candidate(ticker, outcome, reason, replay_as_of?)`（outcome 只能 wait / not_formed）、`save_trade_plan(...)`、`revise_trade_plan(plan_id, reason, sources, changes, replay_as_of?)`、`save_plan_review(...)`、`record_plan_choice(plan_id, ref_id, choice, note)`、`get_trade_plan(plan_id)`、`list_trade_plans(ticker?, active_only?)`。错误沿用 `DecisionLogError` 与 `explain_errors`。
 
@@ -153,7 +175,12 @@
 
 ## 验收
 - 核心成功场景（真实前瞻）：用户选一个真实机会 → 计划卡 → 用户复述失效条件 → 下一次公开事件后复核 → 结算可手算。
-  - 执行步骤：`scripts/dev-research.sh claude <TICKER> --tag L1-live-plan --plan "想法"` 冻结计划 → 用户复述失效条件 → 下一次公开事件后 `--review <plan_id>` → `scripts/score-plans.py` 结算 → 结果写进 [evidence/position-lifecycle-acceptance.md](../evidence/position-lifecycle-acceptance.md)。
+  - 执行步骤（账本显式传递）：
+    1. `scripts/dev-research.sh claude <TICKER> --tag L1-live-plan --plan "想法"` 冻结计划，记下 `plan_id` 与该运行目录的 `trade_plans.jsonl`（下称 P0）。
+    2. 用户复述失效条件，写进验收记录。
+    3. 下一次公开事件后：`scripts/dev-research.sh claude <TICKER> --tag L1-live-review --review <plan_id> --seed-plans P0`。之后每次复核都用上一次复核运行目录里的账本作为种子。
+    4. 结算：`scripts/score-plans.py --plans <最后一次运行的 trade_plans.jsonl> --out …`，核对报告中的 `plan_id`、版本、复核与报告完整性都是这一笔。
+    5. 结果写进 [evidence/position-lifecycle-acceptance.md](../evidence/position-lifecycle-acceptance.md)。
   - 10 个交易日内没有合适的真实事件就报告“待验”，不为凑闭环制造交易。
 - 三个固定用例（历史回放，Codex `gpt-6.1-terra`）：
   - A 跳空超出预算：计划后出现一次收盘跌破失效价且次日开盘更低的跳空，结算 R < −1，走到结算；
@@ -162,6 +189,20 @@
 - 单元测试（离线、临时目录）：风险算术；冻结字段被拒；修订限制；R0 不变；8 个上限；同股进行中被拒；改结论无新证据被拒；回放时间；`model_recorded` 来源；三线结算的成交、止损跳空、复核离场、REDUCE、cap、未成交、缺开盘、估值、成本、公司行为标记。
 - 预算：≤ 12 次模型调用（三个用例约 6 次 + 真实前瞻 2 次 + 返工余量）。
 - 本轮不证明：方向能力、收益优势、复核稳定性、用户长期负担。
+
+- 收口修复的验收（离线）：
+  - 两个独立运行目录加种子账本，覆盖漏传、传错、只有等待记录、正常复核四种情形，`score-plans` 能区分；
+  - 同一 D0 分别在下一开盘前、已开盘未收盘、日历未知三种情形下，`entry_window` 正确；至少一个反例在旧实现里会得到 `d0_is_last_session = true`；
+  - 用 LRCX 的数字检查 `entry_high`，旧调用与历史结算逐笔不变；
+  - 全量测试 0 失败。
+- 真实用例的证据链必须同时具备：
+  - 用户复述失效条件；
+  - 早于成交的冻结；
+  - 下一份公开材料及其时间；
+  - 针对原句的复核；
+  - 用户能手算的结算。
+
+  讨论里得出的 `wait`、固定用例、单独一张新报告，都补不了这条链。L1 原定的 ≤ 12 次调用已用掉固定用例 4 次与真实尝试 2 次，另有历史走查 10 次，余量需要重新核算后再跑。
 
 ## 延后项
 | 能力 | 为何现在不需要 | 触发条件 | 限制 |
@@ -178,6 +219,7 @@
 | 复核两步法在实跑中成立 | Codex terra 回放 A | 收盘跌破失效位时论点判 unchanged、动作 EXIT（价格不改论点） | `.local/runs/*L1-A-review*` | 单例；双跑稳定性留到 L2 |
 | 计划不成立时如实记录 | Codex terra 回放 B | 指引超预期但说不出市场错在哪 → not_formed 入漏斗 | `.local/runs/*L1-B-reopen*` | 重开链路由工具直接调用验证 |
 | 区间外不成交 | Codex terra 回放 C | 开盘 34.50 > 上限 33.90 → unfilled | `.local/runs/*L1-C-plan*` | — |
+| L1 收口修复：账本缺失报错、入场时点、区间上沿风险 | 本轮未提交改动（S1 实现，主会话复核） | 新增 13 个测试（`tests/test_l1_close.py`）：缺账本返回 2、只有候选照常输出；入场时点四种情形与一个 `d0_is_last_session` 仍为真的反例；LRCX 18 股、R0 285.30、上沿风险 360.18（1.262 倍）；不给 `entry_high` 时结果逐字不变。全量 1,154 个 0 失败 | `tests/test_l1_close.py` | `entry_window` 未在实时行情上实跑；真实用例尚未按新步骤执行 |
 | 真实前瞻用例 | NVDA：11-28 两次实时尝试为 not_formed、wait；修订 trade-plan 后待 Q3 10-Q（截止 12-04；如交 NT 10-Q 则 12-09）之后重跑 | 未完成 | `.local/runs/nvda-dialog-20261128/` | L1 最后一项；步骤见上文“验收”，进度在 handoff |
 
 ## 总设计与文档入口同步

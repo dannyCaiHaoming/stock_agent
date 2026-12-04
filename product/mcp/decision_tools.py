@@ -106,6 +106,39 @@ def classify_decision_event(ticker: str, as_of: str | None = None, lookback_sess
     }
 
 
+def _next_regular_open(d0: str) -> datetime:
+    """The first XNYS regular open after the close of session `d0` (UTC). Raises when the calendar is unusable."""
+    import exchange_calendars as xcals
+    import pandas as pd
+    calendar = xcals.get_calendar("XNYS")
+    close = calendar.session_close(pd.Timestamp(d0))
+    return calendar.next_open(close).to_pydatetime().astimezone(UTC)
+
+
+def _entry_window(out: dict[str, Any], cutoff: datetime, raw_dates: list[str]) -> dict[str, Any]:
+    """entry_window / next_open_at / entry_window_source for the earnings_follow result `out`.
+    before_next_open: D0 is the last completed session and the cutoff is before the next regular open;
+    missed_next_open: the cutoff is at or after that open, or the price data already holds a session after D0
+    (including a discarded incomplete one); session_unknown: no D0, or the calendar is unusable."""
+    source = f"XNYS exchange_calendars; cutoff={iso_utc(cutoff)}"
+    unknown = {"entry_window": "session_unknown", "next_open_at": None, "entry_window_source": source}
+    d0 = out.get("d0")
+    if not out.get("eligible") or not d0:
+        return unknown
+    try:
+        next_open = _next_regular_open(d0)
+    except Exception:  # noqa: BLE001 - calendar missing or out of range: say unknown, never guess
+        return unknown
+    later = any(d > d0 for d in raw_dates)
+    if cutoff >= next_open or later:
+        window = "missed_next_open"
+    elif out.get("d0_is_last_session"):
+        window = "before_next_open"
+    else:
+        return {**unknown, "next_open_at": iso_utc(next_open)}
+    return {"entry_window": window, "next_open_at": iso_utc(next_open), "entry_window_source": source}
+
+
 def earnings_follow_levels(ticker: str, as_of: str | None = None) -> dict[str, Any]:
     """Entry condition and invalidation level of the earnings_follow template at the last completed session."""
     ticker = data_tools._ticker(ticker).replace(".", "-")
@@ -134,6 +167,7 @@ def earnings_follow_levels(ticker: str, as_of: str | None = None) -> dict[str, A
                  "accepted_ny": parse_timestamp(row[3]).astimezone(NEW_YORK).strftime("%Y-%m-%dT%H:%M")}
                 for row in filings["rows"] if "2.02" in (row[5] or "").split(",")]
     out = de.earnings_follow(dates, closes, lows, bench, earnings)
+    out = {**out, **_entry_window(out, _cutoff(as_of), [r[0] for r in result["rows"]])}
     inputs = [result["provenance"], bench_prov, filings["provenance"]]
     return {
         **head, "as_of": dates[-1], **out,
