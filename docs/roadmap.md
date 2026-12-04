@@ -1,10 +1,10 @@
 # Roadmap
 
-最后更新：2026-12-04（加入 L 阶段策略研究线、策略 v2 与前瞻 v2；已停止的 Decision-First 全节与 2026-11-21 起挂起的待办移到 [roadmap-history.md](roadmap-history.md)）。2026-10-12 的原始规划与逐日进度也在该文件。开发状态与下一步以 [fucxxx-codex-spec/handoff.md](../fucxxx-codex-spec/handoff.md) 为准。
+最后更新：2026-12-04。开发状态与下一步以 [fucxxx-codex-spec/handoff.md](../fucxxx-codex-spec/handoff.md) 为准；各 MVP 状态见总设计 [§0](../fucxxx-codex-spec/design.md#0-当前位置)。2026-10-12 的原始规划、逐日进度、已停止的 Decision-First 全节、截至 2026-11 的旧阶段表与早期结论都在 [history/roadmap-history.md](history/roadmap-history.md)。
 
 ## 当前路线：交易计划生命周期（2026-11-28 起）
 
-设计全文见 [design-position-lifecycle-2026-11-28.md](design-position-lifecycle-2026-11-28.md)（来源：三模型方向研究与 Codex `gpt-6.2-astra` 审计，记录在 `.local/runs/direction-research-20261128/`、`.local/runs/lifecycle-design-20261128/`）。§8 已于 2026-11-28 由用户回答（120 天内、最多 8 只；纸面；L1 按预算；P2 先不开跑）。
+设计全文见总设计 [fucxxx-codex-spec/design.md](../fucxxx-codex-spec/design.md)（来源：三模型方向研究与 Codex `gpt-6.2-astra` 审计，记录在 `.local/runs/direction-research-20261128/`、`.local/runs/lifecycle-design-20261128/`）。§8 已于 2026-11-28 由用户回答（120 天内、最多 8 只；纸面；L1 按预算；P2 先不开跑）。
 
 为什么换：大盘股单股 60 日方向判断已多轮证明约等于抛硬币；可核实的优秀交易者优势不在胜率，而在“小亏截断、赢家拿住”，这是一笔交易全生命周期的性质，固定窗口的单张决策卡表达不了。用户不要纯量化因子控制买卖，所以由 Agent 负责计划与复核中的判断，Python 只做风险算术、成交模拟与结算。
 
@@ -23,7 +23,7 @@
 
 ## 当前路线（续）：L 阶段策略研究与前瞻（2026-11-30 起）
 
-用户要求把 L 阶段当作优化循环：按“数据 → 分析 → 判断 → 执行”逐层找能让“少亏多赚”的因子，先归因再改；Agent 负责判断，Python 只做数据与计算；每个检验运行前登记。各检验与结论见总设计 [§5.1](design-position-lifecycle-2026-11-28.md#51-l-阶段策略研究2026-11-3012-03)，复盘分析见 [analysis/strategy-review-2026-12-03.md](analysis/strategy-review-2026-12-03.md)。
+用户要求把 L 阶段当作优化循环：按“数据 → 分析 → 判断 → 执行”逐层找能让“少亏多赚”的因子，先归因再改；Agent 负责判断，Python 只做数据与计算；每个检验运行前登记。各检验与结论见总设计 [§5.1](../fucxxx-codex-spec/design.md#51-l-阶段策略研究2026-11-3012-03)，复盘分析见 [analysis/strategy-review-2026-12-03.md](analysis/strategy-review-2026-12-03.md)。
 
 | 阶段 | 交付 | 状态 |
 |---|---|---|
@@ -36,7 +36,7 @@
 
 ## 已停止：Decision-First（2026-11-21 至 2026-11-30）
 
-P0 完成，P1 代码完成、未验收，P2 未开跑。代码与记录保留，`decision-card` 只接“已持有、但没有计划”的提问。全文见 [roadmap-history.md](roadmap-history.md) 与 [design-decision-first-2026-11-21.md](design-decision-first-2026-11-21.md)。2026-11-21 起挂起的“待办（按优先级）”也已移到该文件。
+P0 完成，P1 代码完成、未验收，P2 未开跑。代码与记录保留，`decision-card` 只接“已持有、但没有计划”的提问。全文见 [history/roadmap-history.md](history/roadmap-history.md)（含 2026-11-21 起挂起的待办）与存档的总设计 [history/design-decision-first-2026-11-21.md](history/design-decision-first-2026-11-21.md)。
 
 ## 目标与原则
 
@@ -44,49 +44,13 @@ P0 完成，P1 代码完成、未验收，P2 未开跑。代码与记录保留�
 - 分工：LLM 负责研究、解释与判断；Python 只负责数据、确定性计算、校验与持久化。
 - 能力增强靠 Skill 与共享 references（方法卡、案例卡、统计卡），不是更新模型参数。
 - 新资料先检验、再接入：每类资料先建事件表、按“当时已知”统计（同日横截面百分位、整群置信区间），有区分力才写进方法卡；没有证据前只作背景。
-- 版本冻结：评估只用冻结版本（当前 `research-v4`，见 [frozen-versions.md](frozen-versions.md)）；修改进入下一个版本。历史回放样本只用于说明，不再用于调参。
-
-## 各阶段现状
-
-| 阶段 | 状态 | 说明 |
-|---|---|---|
-| 1 单股研究端到端 | 完成 | 两宿主均可运行，`scripts/dev-research.sh` 调试 |
-| 2 批判与综合 | 完成 | 正向 / 反向（先独立、再核验）/ CIO；共享 references；冻结 `research-v3` |
-| 3 真实组合 | 暂缓 | 用户决定暂不做 |
-| 4 决策记录与有效性评估 | 部分 | 结构化决策记录（方向预测、方法卡、版本）、两层评分脚本、历史回放与对照实验；前瞻纸面账本已建但自 2026-10-27 起只运行过一次 |
-| 5 覆盖扩充与成本 | 部分 | 已有：历史宏观、Form 4、13F（18 家基金）、众议院 PTR 与议员胜率、GDELT 新闻、缓存提速；未做：期权、分部数据、观察清单批量刷新 |
-| 6 个人交易反思 | 未开始 | Tiger 只读接口与交易日志模块已在仓库 |
-| 7 长期维护 | 雏形 | 案例卡、冻结版本规则 |
-
-## 已验证的结论（统计部分截至 2026-10-26，106 只股票，2019 年起；回放部分截至 2026-11-11）
-
-统计口径定稿为同日横截面百分位（`evals/signals/method-and-results-2026-10-20.md`），以下“可靠”指按股票、按月份两种整群置信区间都不含 0。
-
-- 流程结构、判断问题、模型能力都没有带来方向预测上的可靠改善（27 个回放样本，`evals/replay/ablation/27-codex-summary.md`）。
-- **财报后漂移（v2 可成交口径，2026-10-26 重估）**：v1 用同一收盘价形成信号并入场，已作废。按受理时间定信号日、次日开盘入场、相对同日基准后，只有“财报大跌（< −5%）后 20 日约 −1.1 个百分点”有证据；大涨后的延续尚无法确认。方法卡 `earnings-reaction` v2 在 CIO 有卡/无卡对照前不引用。见 `evals/signals/pead-v2-latest.md`。
-- **财报事件第一批（H1 SUE、H2 财报前涨幅、H3 板块环境交互）**：事先登记，Holm 校正后四项均“尚无法确认”；SUE 方向甚至与经典预期相反（不显著）。SUE 用逐事件 8-K 附件证据链（`build-sue-evidence.py`，2,237 个事件可算）。见 `earnings-h1-sue-latest.md`、`earnings-h2h3-latest.md`。
-- **市场情境研究线（2026-10-28）**：宏观 M1–M3、空头拥挤 S1–S2 事先登记后检验。只有 M2（VIX/VIX3M > 1 后 20 日 QQQ 实际波动高约 12 个年化点）有证据，且样本集中在少数压力事件；预测的是风险而非方向。实际利率、压力与宽度背离、空头拥挤 × 财报均尚无法确认。新闻与社区没有可回测历史，2026-10-27 起前向存档（`snapshot-news.sh`、社区盘中 `--rerun`）。研究流程已接入 `get_market_regime`、`get_short_interest`、`get_attention_snapshot`，CIO 报告区分事实与待验证解释。见 `evals/macro/`、`evals/short/`、`evals/news/`、`evals/community/`。
-- **CIO 回放（2026-11，31 只板块股 × 3 个日期）**：回调、主升、震荡三种行情下动作都约九成是 NO_TRADE，期望回报中位数 −9% 至 −19%。2026-11-11 审查核对：84 份情景表里 65 份的中性情景本身为负，负期望来自情景写法与期限不一致；主升日方向概率的秩相关 0.47 放到板块内只剩 0.23，主要是板块效应。尚无选股优势的证据。见 `evals/replay/stress-2026q3/`、`evals/replay/regimes-2026/`、[analysis/review-2026-11-11.md](analysis/review-2026-11-11.md)。
-- **轻量组内方向预测（方案 D，2026-11-11）**：78 只 × 3 个新日期、234 个预测，60 日组内秩相关 0.05，与价格对照无差别；预测与之前 60 日涨幅的秩相关 0.68。流程稳定便宜（每组约 4 分钟），但没有排序能力。见 `evals/replay/light-forecast-2026/`。
-- **方向调整与关键图形时刻（2026-11-11）**：目标改为“不带情绪的持仓顾问，只在关键时刻判断”。已建十种关键时刻的检测、之后的收益分布与 `get_key_moments` 工具。多数时刻之后的分布与任意一天相同；只有“跌破平台并创 252 日新低”明显偏弱（60 日上涨概率 57% 对 63%，跑赢板块 42%）。见 `evals/key-moments/distribution-latest.md` 与审查文档第八节。
-- **前瞻纸面记录**：账本 `evals/forward/ledger.jsonl` 只追加，是唯一干净的检验来源。计划由 Codex 定时运行 `scripts/forward-run.sh`（2026-11-08 起改为每周一次），实际只在 10-27 运行过一次；每日快照也缺 11-02 至 11-06。
-- **组合叠加不成立**：事先登记的 4 个检验（看多叠加、看空叠加、财报反应 × 趋势）20 日全部不成立（`evals/signals/combo-latest.md`）。
-- 内部人：CEO/CFO 买入后 5–20 日反而偏弱（可靠，但 n=162 且年份间不稳定，未写进方法卡）；多人买入、大额买入、多人非计划卖出无可靠差异。
-- 议员交易：整体无择时价值，包括“当时高胜率议员”。
-- 7 个单一信号：基本无可靠优势（营收放缓 60 日略高、均线多头与营收加速 20 日略低）。
-- 8-K 事项类型本身多无方向；1.01 重大协议在各持有期略低于对照，是约 200 次检验中的单项，作为待复核线索。
-- 免费数据没有历史一致预期与历史社交情绪，只能从 2026-10-20 起自行积累。
+- 版本冻结：前瞻评估只用登记时的版本，修改进入下一个版本；历史回放样本只用于说明，不再用于调参。前瞻 v2 的提示原文运行前提交、之后不改，要改另起版本（见 [registration-v2.md](../evals/forward/node-watch/registration-v2.md)）；旧 `stock-research` 的 `research-v3`／`v4` 见 [history/frozen-versions.md](history/frozen-versions.md)。
 
 ## 相关文件
 
-- 交易计划生命周期设计（当前）：[design-position-lifecycle-2026-11-28.md](design-position-lifecycle-2026-11-28.md)
-- Decision-First 设计：[design-decision-first-2026-11-21.md](design-decision-first-2026-11-21.md)
-
-- 冻结版本：[frozen-versions.md](frozen-versions.md)
-- 共享 references：`product/references/`（方法卡、案例卡、输出格式）
-- 历史回放与对照实验：`evals/replay/`（汇总 `summary-2024Q1-2025Q4.md`、`ablation/27-codex-summary.md`；2026-11 回放 `stress-2026q3/`、`regimes-2026/`）
-- 策略研究线：策略 v2 [../evals/replay/strategy-v2.md](../evals/replay/strategy-v2.md)、各检验在 `evals/replay/<目录>/`、产生代码快照 `evals/replay/lab/`、前瞻 `evals/forward/node-watch/`
+- 总设计与 MVP 子设计：[fucxxx-codex-spec/design.md](../fucxxx-codex-spec/design.md)、[fucxxx-codex-spec/designs/](../fucxxx-codex-spec/designs/)
+- 策略研究线：策略 v2 [strategy-v2.md](../evals/replay/strategy-v2.md)；各检验在 `evals/replay/<目录>/`，产生代码快照在 `evals/replay/lab/`；前瞻在 `evals/forward/node-watch/`
 - 分析文档：[analysis/](analysis/)（研究定位 2026-11-21、项目审查 2026-11-11、策略复盘 2026-12-03）
-- 项目审查：[analysis/review-2026-11-11.md](analysis/review-2026-11-11.md)
-- 信号统计：`evals/signals/`（`audit-latest.md`、`audit-asof-2025-01-02.md`）
-- 已知数据缺口：[data/known-data-gaps.md](data/known-data-gaps.md)
+- 数据源与缺口：[data/](data/)（来源准入 `us-equity-sources.md`、已知缺口 `known-data-gaps.md`、Tiger 只读边界）
+- 共享 references：`product/references/`（方法卡、案例卡、输出格式）
+- 早期研究线（2026-10～11）：历史回放与对照 `evals/replay/`（`summary-2024Q1-2025Q4.md`、`ablation/`、`stress-2026q3/`、`regimes-2026/`）、信号统计 `evals/signals/`；结论汇总见 [history/roadmap-history.md](history/roadmap-history.md) 末节

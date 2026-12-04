@@ -2,7 +2,7 @@
 
 > 2026-12-04：返工 1–5 的临时 plan 已移除，规则并入 [designs/position-lifecycle.md](../designs/position-lifecycle.md)，执行记录在 `evidence/position-lifecycle-h3.md`。
 
-依据：[designs/position-lifecycle.md](../designs/position-lifecycle.md)“验收”；plan [plans/position-lifecycle-impl.md](../plans/position-lifecycle-impl.md)。
+依据：[designs/position-lifecycle.md](../designs/position-lifecycle.md)“验收”；实施 plan `plans/position-lifecycle-impl.md` 已于 2026-12-04 移除（见 git 历史）。
 
 ## 实现与复核
 - 实现：H1 结算数学、H2 计划记录、H3 接入，由 Claude Sonnet 5.5 子 Agent 完成；证据见 `position-lifecycle-h1.md`、`-h2.md`、`-h3.md`（一开始误派给 Haiku 5.5，用户纠正后取消，Haiku 未写入任何文件）。

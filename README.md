@@ -30,7 +30,8 @@
 | `product/trading_journal/` | 个人交易日志、K 线标记与交易反思 |
 | `product/runtime/` | 共享 helper（hashing、schema 校验、金额、单股输入） |
 | `evals/` | 历史回放、信号统计、前瞻账本 |
-| `docs/data/` | 数据源目录、免费源能力矩阵、SDK 契约、Tiger 只读边界 |
+| `fucxxx-codex-spec/` | 开发资料：总设计、MVP 子设计、活动 plan、证据、handoff |
+| `docs/` | 路线 `roadmap.md`、分析 `analysis/`、数据源说明 `data/`（来源准入、已知缺口、Tiger 只读边界）、历史 `history/` |
 | `archive/` | 只读参考：历史规格、未完成需求、旧角色与流程文档 |
 
 ## 文档地图
@@ -38,12 +39,12 @@
 | 想知道 | 看哪里 |
 |---|---|
 | 现在做到哪、下一步 | [fucxxx-codex-spec/handoff.md](fucxxx-codex-spec/handoff.md) |
-| 路线与阶段 | [docs/roadmap.md](docs/roadmap.md)（历史在 [roadmap-history.md](docs/roadmap-history.md)） |
-| 当前总设计 | [docs/design-position-lifecycle-2026-11-28.md](docs/design-position-lifecycle-2026-11-28.md)；各 MVP 子设计在 [fucxxx-codex-spec/designs/](fucxxx-codex-spec/designs/) |
+| 路线与阶段 | [docs/roadmap.md](docs/roadmap.md)；历史路线、已停止的 Decision-First 设计与旧版本冻结记录在 [docs/history/](docs/history/) |
+| 总设计与 MVP 状态 | [fucxxx-codex-spec/design.md](fucxxx-codex-spec/design.md)（§0 当前位置与 MVP 表）；子设计在 [fucxxx-codex-spec/designs/](fucxxx-codex-spec/designs/)，证据在 [evidence/](fucxxx-codex-spec/evidence/) |
 | 分析与复盘 | [docs/analysis/](docs/analysis/) |
 | 当前策略与证据 | [evals/replay/strategy-v2.md](evals/replay/strategy-v2.md)；检验代码快照 [evals/replay/lab/](evals/replay/lab/) |
 | 前瞻记录 | [evals/forward/](evals/forward/)（节点清单 `node-watch/`） |
-| 数据源与缺口 | [docs/data/](docs/data/) |
+| 数据源准入与已知缺口 | [docs/data/](docs/data/) |
 
 ## 安装
 

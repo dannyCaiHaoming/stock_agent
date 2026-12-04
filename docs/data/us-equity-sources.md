@@ -5,7 +5,7 @@
 
 ## 2026-09-16 当前：用于 Handoff 数据准备，上游核实保持 UNVERIFIED
 
-用户已批准 Design 2 的当前范围，规范化记录见 [personal-research-approval.json](personal-research-approval.json)。本次只从原准入范围中移除误放的“三股产品上限”，不把产品持仓数量解释成 Provider 授权；canonical JSON hash 为 `84f7f933a5107a2948315ad66ff424b44f6db8773d691668a86a5eb4850f2960`。该记录不含凭据、真实持仓或联系邮箱。
+用户已批准 Design 2 的当前范围，规范化记录见 [personal-research-approval.json](../../product/mcp/live/personal-research-approval.json)。本次只从原准入范围中移除误放的“三股产品上限”，不把产品持仓数量解释成 Provider 授权；canonical JSON hash 为 `84f7f933a5107a2948315ad66ff424b44f6db8773d691668a86a5eb4850f2960`。该记录不含凭据、真实持仓或联系邮箱。
 
 四个来源沿用下文已核对的条件、限制、角色及最小域名，尚未核实的适用性全部明确保留 UNVERIFIED。本次批准不是上游许可、法律结论、免费无限访问保证或最终完成批准，不改变下文历史条款观察。
 
@@ -94,7 +94,7 @@ Task 1.4 的“有界尝试及真实结果记录”完成。下一步仍需正�
 
 ## 2026-09-10 恢复核对：Yahoo 与 AKShare
 
-用户已明确允许恢复尝试 Yahoo，并评估 AKShare。此前“用户暂停 Yahoo”的状态已解除；但来源许可未确认的工程门禁仍未解除。下文 2026-09-09 的未安装依赖、0/21 等陈述仅代表当时状态；当前实现进度为 16/21，SDK 安装和版本见 `live-sdk-contract.md`，离线验收见 `../../reviews/development/us-equity-live-advisory-slice-offline-verification.md`。
+用户已明确允许恢复尝试 Yahoo，并评估 AKShare。此前“用户暂停 Yahoo”的状态已解除；但来源许可未确认的工程门禁仍未解除。下文 2026-09-09 的未安装依赖、0/21 等陈述仅代表当时状态；当前实现进度为 16/21，SDK 安装和版本见 `archive/docs/live-sdk-contract.md`（已归档），离线验收见 `../../reviews/development/us-equity-live-advisory-slice-offline-verification.md`。
 
 本轮实际执行公开文档和开源代码读取，没有调用行情 API、安装 AKShare、发送邮箱、修改来源授权状态、运行 Council 或变更代理。不能称为下载失败或 SDK 接入成功。
 

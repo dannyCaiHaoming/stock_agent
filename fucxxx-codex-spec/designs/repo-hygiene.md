@@ -1,8 +1,8 @@
 # MVP H1：工程整理与资料回补（2026-12-04）
 
-总设计依据：[docs/design-position-lifecycle-2026-11-28.md](../../docs/design-position-lifecycle-2026-11-28.md)（当前路线）；AGENTS.md“只做当前任务需要的最小改动”。
+总设计依据：[总设计](../design.md)（当前路线）；AGENTS.md“只做当前任务需要的最小改动”。
 来源：用户 2026-12-04 要求——检查文档结构；核对 fucxxx-codex-spec 资料是否回补；移除开发岔路留下的代码与测试产物；核对功能是否按最新 roadmap 与分析实现；遵循 fucxxx-codex-spec。
-设计：已定（2026-12-04，主会话；第 9 项为同日追加）；实现：完成（S1、S2、S3 由 Sonnet 子 Agent 执行，Skill 与文档由主会话执行）；验收：主会话复核通过，见下；已提交并推送（用户 2026-12-04 同意）
+设计：已定（2026-12-04，主会话；第 9、10 项为同日追加）；实现：完成（S1、S2、S3 由 Sonnet 子 Agent 执行，Skill 与文档由主会话执行）；验收：主会话复核通过，见下；第 1–9 项已提交并推送（用户 2026-12-04 同意），第 10 项本地未提交
 更新时间：2026-12-04 JST
 
 ## 当前核心目标
@@ -31,7 +31,7 @@
 1. **spec 回补**：
    - 决策卡子设计写最终结论；
    - 生命周期子设计更新状态，并入返工 2、5 的规则；
-   - 移除 6 份已结束的 plan，保留 `position-lifecycle-impl.md`（L1 真实前瞻用例仍由它承担）；
+   - 移除 6 份已结束的 plan；`position-lifecycle-impl.md` 第一轮保留，第二轮（见第 10 项）把剩下的真实前瞻用例步骤写进子设计“验收”后也移除；
    - 总设计新增“L 阶段策略研究”一节；
    - AGENTS.md 总设计指针改为生命周期设计。
 2. **入口文档**：
@@ -41,7 +41,7 @@
 3. **文档结构**：分析类文档集中到 `docs/analysis/`：
    - `研究.md` → `docs/analysis/research-2026-11-21.md`；
    - `docs/review-2026-11-11.md` → `docs/analysis/review-2026-11-11.md`；
-   - 同步全部链接（`archive/` 除外）。总设计留在 `docs/` 根，不搬，避免大面积改链接。
+   - 同步全部链接（`archive/` 除外）。第一轮总设计留在 `docs/` 根；第二轮改为按 Skill 归位，见第 10 项。
 4. **删除死代码**：
    - 5 个无法导入的测试模块：`test_portfolio_intake`、`test_tiger_vertical_slice`、`test_tiger_web`、`test_trading_journal_cli`、`test_trading_journal_privacy`；
    - `product/web/`（`trades.py` 无法导入，无调用方）；
@@ -92,6 +92,13 @@
      - 原有计划测试全部不改、全部通过；
      - 全量测试 0 错误。
 
+10. **第二轮：按 Skill 模板归位（2026-12-04 同日追加）**：
+   - **依据**：用户指出 `docs/` 仍然乱、spec 做法不齐。原因是第一轮只读了 Skill 主入口与收口参考，没有对照“信息放在哪里”表和模板：总设计（两份，含已停止的）放在 `docs/` 根且没有 MVP 划分表；已执行完的 plan 留着；handoff 没按模板分节；`docs/data/` 的旧阶段文档没处理。
+   - 总设计移到 `fucxxx-codex-spec/design.md`，新增 §0（当前位置、MVP 划分、跨 MVP 待决项、整体验收到哪一层）；文档导航只保留 README 一份。
+   - `docs/` 只留 `roadmap.md`、`analysis/`、`data/`、`history/`：Decision-First 总设计、`roadmap-history.md`、`frozen-versions.md` 移到 `docs/history/`；roadmap 中截至 2026-11 的旧阶段表与早期结论移到 `history/roadmap-history.md` 末节。
+   - `docs/data/` 里三份旧阶段文档（`live-sdk-contract.md`、`sec-yahoo-moomoo-research-supplement.md`、`free-source-capability-matrix.md`，分别对应已移除的旧 SDK 选型、OpenD、已删的 `product/profiles/`）与 `docs/product/portfolio-intake.md`（待重写的 Skill）移到 `archive/docs/`；删除与 `product/mcp/live/` 逐字节相同的 `personal-research-approval.json`，测试改读产品内那份。
+   - 生命周期子设计的“返工 1–5”五节按主题合并为一节，修正过期的默认预算与模板描述；`plans/position-lifecycle-impl.md` 移除；handoff 按模板重写。
+
 **不做（及理由）：**
 - 已暂停但可恢复的脚本（`forward-run.sh`、`forward-groups.sh`）、Decision-First 代码与记录：用户 11-22、11-30 决定“暂停／保留”，不是放弃。
 - `product/skills-pending/`、`product/intake/`、`product/broker/`、`product/trading_journal/`：阶段 3、6 由用户决定暂缓；能导入、测试通过。
@@ -101,7 +108,7 @@
 ## 验收
 - 全量离线测试 0 错误、0 失败（删除前 1,109 个中 5 个导入错误）。
 - 入库 Markdown 的相对链接全部能解析（`archive/` 除外）。
-- `plans/` 只剩 `position-lifecycle-impl.md`。handoff、roadmap、总设计、各子设计之间的状态一致。
+- `plans/` 为空（第二轮后）。handoff、roadmap、总设计、各子设计之间的状态一致。
 - `evals/replay/lab/` 覆盖结果文件里引用的每个策略研究脚本，且不含凭据或联系身份。
 - 归档包能列出全部被移出的目录；被入库文件提到的目录一个不少。
 - 删除与移动没有改变产品代码的行为。验证方式：对比删除前后的测试数量与结果，被删的只有那 5 个无法导入的模块。
@@ -112,7 +119,7 @@
 | 全量离线测试 1,104 个通过，0 错误、0 失败（删除前 1,109 个，其中 5 个导入错误） | main 897ce55 + 本 MVP 未提交改动 | 主会话独立复跑 `.venv/bin/python -m unittest discover -s tests -t .` | 本表 | 被删的只有 5 个无法导入的测试模块；测试运行会在 `.local/runs/tmp*` 写临时目录并自行清理 |
 | 死代码已删：5 个测试模块、`product/web/` | 同上 | 实现者 `git grep` 确认没有其他导入方；主会话逐模块导入检查，删除前只有 `product.web.trades` 失败 | git 差异 | git 历史可恢复 |
 | 分析文档集中到 `docs/analysis/`；roadmap 精简（Decision-First 全节与挂起待办移到 roadmap-history）；handoff 重写；README 加文档地图；AGENTS.md 总设计指针更新 | 同上 | 链接检查：315 个入库 Markdown（不含 `archive/`）的相对链接 0 个断开；修了 11 个，其中 5 个指向本次移除的 plan，6 个是瘦身前留下的断链 | 本表 | 链接锚点（`#…`）没有校验 |
-| spec 回补：决策卡、生命周期、R1 子设计更新状态与结论；返工 2、5 的规则并入生命周期子设计；总设计新增 §5.1；移除 6 份已结束 plan | 同上 | `plans/` 只剩 `position-lifecycle-impl.md`（承担 L1 真实前瞻用例） | `designs/`、总设计 §5.1 | — |
+| spec 回补：决策卡、生命周期、R1 子设计更新状态与结论；返工 2、5 的规则并入生命周期子设计；总设计新增 §5.1；移除 6 份已结束 plan | 同上 | 第一轮后 `plans/` 只剩 `position-lifecycle-impl.md`；第二轮也已移除（见第 10 项的结论行） | `designs/`、总设计 §5.1 | — |
 | 策略研究线的检验代码入库：15 个目录、41 个 `.py`，在 `evals/replay/lab/` | 复制于 2026-12-04 | 主会话 `cmp` 逐个比对，与 `.local/runs/` 原文件一致；实现者扫描，没有凭据或联系身份 | `evals/replay/lab/README.md` | 脚本路径按 `.local/runs/` 写；`breakdown-cause` 里有仓库绝对路径 |
 | 测试产物归档：`.local/runs` 920 项（558M）→ 76M；`evals/results/` 5 个瘦身前目录（1.2G）→ 271M；原目录已删除 | 归档规则见“范围与决定”第 6 项 | `gzip -t` 通过；归档顶层条目数 920 = 清单 920；保留 418 项（入库文件点名 242、引用的通配模式 81、11-28 之后 95） | `.local/archive/`（含清单 `runs-unreferenced-before-20261128.list`） | 保留规则只看入库文件；只在聊天或记忆里提到的目录会被归档，可从归档包恢复 |
 | SEC 错误 35 改为可重试（NETWORK_ERROR）；证书错误 60 仍立即停止 | `sec_client.py` | 新增单元测试；SEC 与 TLS 测试 26 个通过；联网恢复后用最终代码强制刷新 NVDA 申报列表，成功 | `tests/test_live_tls.py` | 没有在真实环境中复现错误 35 |
@@ -122,6 +129,7 @@
 | 第 9 项后全量测试 1,125 个通过，0 错误 | 本 MVP 全部未提交改动 | 主会话独立复跑 | 本表 | — |
 | 收口后发现并修复：4 条 SEC 缓存记录的正文是半截 JSON（2026-12-03 08:24–10:36Z，urllib 时期，没有 Content-Length 的断连被当作成功）。其中 SNDK 因申报内容没变，之后的正确响应与 12-01 的旧记录相同，查询一直取到较新的坏记录，导致每次扫描都记 `data_missing` | `sec_client.py` 与本地缓存 | 以 `{`/`[` 开头的 JSON 正文必须能完整解析，否则记 `SEC_RESPONSE_TRUNCATED` 并退避重试，不写缓存（新增测试）；4 条坏记录移到 `.local/archive/cache-quarantine-20261204/`（可移回）；SNDK 改走缓存后能正常读取；全量 1,126 个测试通过 | `tests/test_live_tls.py` | 缓存遗留问题：同一请求的内容回到旧版本时，查询仍取“最近获取”的另一条记录。有了正文校验，坏记录不会再写进来，这里只登记，不改缓存逻辑 |
 | 发现：阶段 A 混合止损先查盘中硬止损、后执行已安排的开盘离场，偶尔记成更差的价格 | 窗口 50 个 S1a+S2 事件中 2 次 | 让混合止损看起来更差；不改变任何结论；纸面结算按正确顺序 | evidence §3 | 2019–2025 未重算 |
+| 第 10 项：spec 资料按 Skill 归位（总设计移到 `fucxxx-codex-spec/design.md` 并补 §0；`docs/` 只留 roadmap、analysis、data、history；四份旧阶段文档进 `archive/docs/`；返工规则按主题合并；最后一份 plan 移除；handoff 按模板重写） | main f6c7ab3 + 未提交改动 | 主会话自检：全部移动用 `git mv`；链接由脚本按旧位置解析、按新位置重算，再全量检查：341 个 Markdown 的 138 个相对链接与锚点 0 个断开；全量测试 1,126 个通过 | `.local/runs/doc-tidy-20261204/`（`relink.py`、`checklinks.py`） | `archive/` 内其他旧文件的链接不检查；证据文件里引用已移除 plan 的历史文字保留原样 |
 
 ## 功能核对（对照 roadmap 与 2026-12-03 复盘）
 证据层次：主会话读代码、设计与记录核对（自检），没有新的模型实跑。

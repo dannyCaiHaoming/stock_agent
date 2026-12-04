@@ -19,7 +19,7 @@ def approved_access(old):
     value.pop("status", None)
     value["schema_version"] = "live-source-access/4.0.0"
     value["data_role"] = {"nasdaq": "universe", "yahoo": "primary_market", "eastmoney": "backup_market", "sec": "disclosure"}[value["provider"]]
-    record = json.loads((ROOT / "docs/data/personal-research-approval.json").read_text())
+    record = json.loads((ROOT / "product/mcp/live/personal-research-approval.json").read_text())
     value["operator_approval"] = {"status": "APPROVED", "record": record, "record_hash": content_hash(record)}
     value["upstream_permission"] = {"status": "UNVERIFIED", "checked_at": "2026-09-10T00:00:00Z",
                                     "basis": ["synthetic-test-only"], "limitations": ["未核实；合成测试不证明上游许可"]}

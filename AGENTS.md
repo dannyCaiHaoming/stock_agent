@@ -39,7 +39,7 @@
 Skill 入口：宿主已安装的 `fucxxx-codex-spec`（Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`；Codex `~/.codex/skills/fucxxx-codex-spec/SKILL.md`）。
 Skill 包根：各宿主的 skills 目录（`~/.claude/skills/`、`~/.codex/skills/`）。
 阶段能力入口：同包根（`fucxxx-codex-spec-init`／`-design`／`-plan`）。
-项目资料根：`fucxxx-codex-spec/`（`handoff.md`、`designs/`、`plans/`、`evidence/`）；总设计为 `docs/design-position-lifecycle-2026-11-28.md`（前一路线 `docs/design-decision-first-2026-11-21.md` 已停止，保留存档），路线沿用 `docs/roadmap.md`，分析文档在 `docs/analysis/`。
+项目资料根：`fucxxx-codex-spec/`——`design.md`（总设计）、`designs/`（各 MVP 子设计）、`plans/`（活动 plan，结束即移除）、`evidence/`、`handoff.md`。`docs/` 只放路线 `roadmap.md`、分析 `analysis/`、数据源说明 `data/` 与历史 `history/`（含已停止的 Decision-First 总设计）。
 
 - 开始相关工作时读 Skill 所需内容，按任务选读 `fucxxx-codex-spec/handoff.md`、相关 design 和活动 plan；已有明确派单时直接读指定资料。执行与恢复方法以 Skill 为准。
 - 开发状态以 `fucxxx-codex-spec/handoff.md` 为准；`.handoff/`（context-handoff 插件）只是会话上下文快照，两者冲突时以前者和实际 git 状态为准。

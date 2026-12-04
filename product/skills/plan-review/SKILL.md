@@ -5,7 +5,7 @@ description: 交易计划复核（纸面）：对一份已冻结的交易计划�
 
 # 计划复核
 
-这是研究建议，不执行交易。先遵守 `research-standards`。设计依据：`docs/design-position-lifecycle-2026-11-28.md` §3.6。
+这是研究建议，不执行交易。先遵守 `research-standards`。设计依据：`fucxxx-codex-spec/design.md` §3.6。
 
 **复核的问题不是“股价涨了还是跌了”，而是“当初写下的理由，被新的公开事实增强、动摇还是推翻了”。** 价格只在第二步出现。
 

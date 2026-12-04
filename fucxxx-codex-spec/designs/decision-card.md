@@ -1,6 +1,6 @@
 # MVP P1：日用决策卡
 
-总设计依据：[Decision-First 设计](../../docs/design-decision-first-2026-11-21.md) §3–§4.2；可执行细则以 [决策账本协议 v1](../../evals/forward/decision-protocol-v1.md) 为准。
+总设计依据：[Decision-First 设计](../../docs/history/design-decision-first-2026-11-21.md) §3–§4.2；可执行细则以 [决策账本协议 v1](../../evals/forward/decision-protocol-v1.md) 为准。
 设计：已定（2026-11-22）。实现：完成（0cb36e7、5ea1d8c，2026-11-22）。验收：**2026-11-30 用户停止**（12 个案例已跑、盲读未做、P2 不开跑）。
 更新时间：2026-12-04（JST）
 
@@ -175,7 +175,7 @@
 | 12 个冻结案例端到端跑通 | 0cb36e7 + 5ea1d8c，Codex `gpt-6.1-terra` | 12/12 退出码 0；按盲读反馈修订 Skill 后全部重跑 | `evidence/decision-card-acceptance.md`、`.local/runs/*t6*` | 只检验链路与口径，不检验预测能力 |
 | 用户盲读 ≥ 10/12 | — | **未做**：2026-11-30 用户停止 P1 验收 | `evidence/decision-card-blindread.md`（题目） | — |
 | 真实卡入账 | UNH，信息截止 2026-11-20 | 1 张写入 `evals/forward/decision-ledger.jsonl` | 同上 | 记录里 `model` 为模型自报、`code_version.dirty=true` |
-| 去向 | 用户 2026-11-30 | 路线停止；代码与记录保留；`decision-card` Skill 只接“已持有、但没有计划”的提问，直到有替代 | 总设计 §4、`docs/roadmap-history.md` | 实施 plan 已于 2026-12-04 移除 |
+| 去向 | 用户 2026-11-30 | 路线停止；代码与记录保留；`decision-card` Skill 只接“已持有、但没有计划”的提问，直到有替代 | 总设计 §4、`docs/history/roadmap-history.md` | 实施 plan 已于 2026-12-04 移除 |
 
 ## 停止时已知问题（2026-11-28 核实，随路线停止不再处理）
 - SEC“缓存陈旧”是显示问题：`list_filings` 未输出 `checked_at`（UNH 的 `.checked` 为 11-21，内容未变所以 `retrieved_at` 停在 11-13）。
@@ -186,4 +186,4 @@
 
 ## 总设计与文档入口同步
 - 总设计不变；协议不变。
-- roadmap 把 Decision-First 记为已停止（全文移到 `docs/roadmap-history.md`）。
+- roadmap 把 Decision-First 记为已停止（全文移到 `docs/history/roadmap-history.md`）。
