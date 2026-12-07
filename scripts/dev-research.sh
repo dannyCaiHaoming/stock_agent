@@ -119,19 +119,22 @@ PY
   # curl is limited to the moomoo Skill form and may only print to stdout. Replay runs get no Bash at all
   # (moomoo only returns current data).
   bash_tools=("Bash(curl -sG 'https://ai-news-search.moomoo.com/*)" "Bash(.venv/bin/python -I product/skills/moomoo-*)")
-  [ -z "$as_of" ] || bash_tools=()
+  # Replay also may not read evals/, docs/, .local/ (later results live there); Read rules also bind Grep and Glob.
+  replay_deny=()
+  [ -z "$as_of" ] || { bash_tools=(); replay_deny=("Read(./evals/**)" "Read(./docs/**)" "Read(./.local/**)"); }
   # 产品运行不带开发上下文：不加载 CLAUDE.md/AGENTS.md（开发规则与研究结论）和本项目的自动记忆；项目 Skills 照常可用。
   isolation='{"autoMemoryEnabled":false,"claudeMdExcludes":["**/CLAUDE.md","**/AGENTS.md","**/CLAUDE.local.md"]}'
   claude -p "$prompt" --model "$model" --permission-mode dontAsk --settings "$isolation" \
     --mcp-config "$run_dir/mcp.json" --strict-mcp-config \
     --allowedTools "Skill" "Read" "Glob" "Grep" "ToolSearch" "mcp__stock-data__*" "Agent" "Task" ${bash_tools[@]+"${bash_tools[@]}"} \
-    --disallowedTools "Bash(curl * -o *)" "Bash(curl * --output *)" \
+    --disallowedTools "Bash(curl * -o *)" "Bash(curl * --output *)" ${replay_deny[@]+"${replay_deny[@]}"} \
     --output-format stream-json --verbose \
     > "$run_dir/transcript.jsonl" 2> "$run_dir/stderr.log" || status=$?
 else
   # workspace-write + [sandbox_workspace_write] network_access=true：允许 moomoo 公开 HTTP 与本机 OpenD 连接。
   # 调试运行不读取、也不生成 Codex 全局记忆（~/.codex/memories 含旧项目规则）。
   # 回放：MCP 固定在 as_of，并关闭沙箱网络（moomoo 只有当前数据）。
+  # Codex 沙箱不能限制读取：读 evals/、docs/、.local/ 的命令只能事后从 transcript 查出，记入 run.json 的 isolation_breach。
   replay_args=()
   [ -z "$as_of" ] || replay_args=(-c "mcp_servers.stock_data.env.STOCK_AGENT_REPLAY_AS_OF=\"$as_of\"" -c sandbox_workspace_write.network_access=false)
   [ -z "$moment" ] && [ -z "$decision" ] && [ -z "$plan" ] && [ -z "$review" ] || replay_args+=(-c 'web_search="live"')
@@ -143,9 +146,27 @@ else
 fi
 
 .venv/bin/python - "$run_dir" "$run_id" "$host" "$model" "$ticker" "$started" "$status" "$as_of" <<'PY'
-import json, sys
+import json, os, re, sys
 from datetime import datetime, timezone
 run_dir, run_id, host, model, ticker, started, status, as_of = sys.argv[1:]
+
+
+def isolation_breach() -> list[str]:
+    """Codex replay commands that touched evals/, docs/ or .local/ (other than this run's own directory)."""
+    try:
+        text = open(f"{run_dir}/transcript.log", errors="replace").read()
+    except FileNotFoundError:
+        return []
+    root = re.escape(os.getcwd().rstrip("/"))
+    forbidden = re.compile(rf"(?:(?:^|[\s'\"=(])(?:\./)?|{root}/)(?:evals|docs|\.local)(?=/|[\s'\";)]|$)")
+    own = re.compile(rf"(?:{root}/|\./)?\.local/runs/{re.escape(run_id)}(?=/|[\s'\";)]|$)")
+    return [cmd.strip()[:300] for cmd in re.findall(r"^exec\n(.+)$", text, re.M) if forbidden.search(own.sub("RUN_DIR", cmd))]
+
+
+breach = isolation_breach() if as_of and host == "codex" else []
+if breach:
+    print(f"WARNING isolation_breach: {len(breach)} replay command(s) read evals/, docs/ or .local/; see run.json",
+          file=sys.stderr)
 observed = None
 try:
     if host == "claude":
@@ -192,6 +213,8 @@ record = {"run_id": run_id, "host": host, "model": model, "observed_model": obse
                            **{k: p[k] for k in ("outcome", "shares_planned", "r0", "version", "thesis_verdict", "action",
                                                 "review_id", "choice", "replay") if k in p},
                            "report_path": p.get("report_path")} for p in plans]}
+if as_of and host == "codex":
+    record["isolation_breach"] = breach
 json.dump(record, open(f"{run_dir}/run.json", "w"), ensure_ascii=False, indent=2)
 print(json.dumps(record, ensure_ascii=False, indent=2))
 PY

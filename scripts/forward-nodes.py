@@ -135,7 +135,8 @@ def universe() -> list[str]:
     return list(dict.fromkeys(t for line in text.splitlines() if not line.startswith("#") for t in line.split()))
 
 
-BENCH = json.loads((REPO / ".local/cache/derived/signals/meta.json").read_text())["benchmarks"]
+BENCH_META = REPO / ".local/cache/derived/signals/meta.json"
+BENCH: dict[str, str] = {}  # main() 载入；导入本模块不读 .local/（干净 checkout 也能导入、测试）
 
 
 BENCH_V2: dict[str, str] = {}
@@ -1002,6 +1003,7 @@ def main() -> None:
     if a.cmd == "news":
         print(json.dumps(fetch_news(a.ticker, a.day), ensure_ascii=False))
         return
+    BENCH.update(json.loads(BENCH_META.read_text())["benchmarks"])
     V2 = not a.v1
     if V2:
         NODES, JUDG, PK, START_MARKET, START_STOCK = NODES2, JUDG2, PK2, START_V2, START_V2

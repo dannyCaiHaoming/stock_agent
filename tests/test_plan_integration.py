@@ -655,6 +655,33 @@ class DevResearchCase(unittest.TestCase):
         self.assertEqual(record["trade_plans"][1]["shares_planned"], 100)
         self.assertEqual(record["trade_plans"][2]["action"], "EXIT")
         self.assertEqual(record["trade_decisions"], [])  # existing keys are unchanged
+        self.assertNotIn("isolation_breach", record)  # only codex replays are scanned
+
+    def test_claude_replay_cannot_read_later_results(self):
+        source = self.script.read_text(encoding="utf-8")
+        deny = re.search(r'\[ -z "\$as_of" \] \|\| \{ bash_tools=\(\); replay_deny=\((.*?)\); \}', source)
+        self.assertIsNotNone(deny)
+        self.assertEqual(set(re.findall(r'"([^"]+)"', deny.group(1))),
+                         {"Read(./evals/**)", "Read(./docs/**)", "Read(./.local/**)"})
+        self.assertIn('${replay_deny[@]+"${replay_deny[@]}"}', source)
+
+    def test_codex_replay_reads_of_later_results_are_flagged(self):
+        block = re.findall(r"<<'PY'\n(.*?)\nPY\n", self.script.read_text(encoding="utf-8"), re.S)[1]
+        cwd = os.getcwd()
+        commands = {f"/bin/zsh -lc 'cat product/skills/stock-research/SKILL.md' in {cwd}": False,
+                    f"/bin/zsh -lc \"sed -n '1,220p' docs/roadmap.md\" in {cwd}": True,
+                    f"/bin/zsh -lc 'rg -n x product/mcp evals/key-moments -S' in {cwd}": True,
+                    f"/bin/zsh -lc 'ls {cwd}/.local/cache' in {cwd}": True,
+                    f"/bin/zsh -lc 'cat .local/runs/rid/reports/a.md' in {cwd}": False,
+                    f"/bin/zsh -lc 'cat product/references/methods/docs/x.md' in {cwd}": False}
+        with tempfile.TemporaryDirectory() as run_dir:
+            Path(run_dir, "transcript.log").write_text("".join(f"exec\n{c}\n succeeded in 10ms:\n" for c in commands))
+            for as_of, expected in (("2025-07-01", [c for c, bad in commands.items() if bad]), ("", None)):
+                done = subprocess.run([sys.executable, "-", run_dir, "rid", "codex", "m", "NVDA", "t0", "0", as_of],
+                                      input=block, capture_output=True, text=True, check=True, cwd=cwd)
+                record = json.loads(Path(run_dir, "run.json").read_text())
+                self.assertEqual(record.get("isolation_breach"), expected)
+                self.assertEqual("isolation_breach" in done.stderr, bool(expected))
 
 
 if __name__ == "__main__":

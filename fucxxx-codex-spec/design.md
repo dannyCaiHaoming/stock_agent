@@ -130,8 +130,7 @@
 - `price_invalidation`：初始失效价；
 - `entry`：参考入场价、允许成交区间；
 - `risk_budget`、`shares_planned`；
-- `hold_basis`：继续持有的依据；`review_dates`：到期复核日；`horizon_cap`：计划最长持有期（用于对照）；
-- `cash_destination`（cash / sector_etf）。
+- `hold_basis`：继续持有的依据；`review_dates`：到期复核日；`horizon_cap`：计划最长持有期（用于对照）。
 
 **R 的定义**：`R0 = (参考入场价 − 初始失效价) × 计划股数`，必须为正，冻结后不变。成交偏差与跳空进入损益，不改 R0。例：计划 100 股、参考价 100、失效价 95，1R = 500；跳空后在 90 离场，记 −2R 再减费用。卡上写“预算亏损”，并说明跳空可能超出预算。
 

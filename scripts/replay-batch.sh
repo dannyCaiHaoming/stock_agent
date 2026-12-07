@@ -55,7 +55,7 @@ one() {
   [ -n "$report" ] || { echo "FAIL no report $ticker ($run_dir)"; return; }
   local model="${STOCK_AGENT_CODEX_MODEL:-gpt-6.1-terra}"
   codex exec --skip-git-repo-check -s workspace-write -m "$model" \
-    -c memories.use_memories=false -c memories.generate_memories=false \
+    -c memories.use_memories=false -c memories.generate_memories=false -c project_doc_max_bytes=0 \
     -c "mcp_servers.stock_data.env.STOCK_AGENT_DATA_DIR=\"$repo/$run_dir\"" \
     -o "$repo/$review" \
     "按 case-review Skill 复盘这次历史回放：报告 $report，回放日期 $start，代码 $ticker，组别 $group，之后 252 个交易日相对 SPY 超额收益 ${excess}%。只输出复盘 Markdown。" \
