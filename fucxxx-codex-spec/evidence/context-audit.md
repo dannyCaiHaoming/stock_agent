@@ -142,10 +142,7 @@ S（两个任务中位数的平均）：**C 17.65**、A 17.15、B 17.00 → 选�
 - **产品 Skill 与方法卡以判断为主。** 可删的复述（R）加上已被代码强制的约束（M1）只占 Skill 的约 10%（约 10 KB），而且只在调用时进上下文。M1 集中在 `decision-card`（13 条，复述 `save_trade_decision` 的字段校验）、`plan-review` 与 `trade-plan`（各 4 条）。删掉它们可能让模型多一次被工具拒绝再重试，所以按预登记 §6 不在本次删除范围；要删，需用产品回放验证。
 - **规格文档 40% 是复述。** 内容是已实现接口的字段、错误码、状态与进度。`decision-card.md`（68/150 条）、`position-lifecycle.md`（73/168）、`repo-hygiene.md`（71/142）尤其明显：子设计实现后变成代码的第二份描述，会过期。真正的价值在 J（取舍与理由，约 48 KB）。
 - **M2 的 75 条集中在几类机制上：**
-  1. 回放隔离：`stock-research`、`decision-card`、`trade-plan`、`direction-forecast` 都只靠散文要求回放时“不读 `evals/`、`.local/`、`docs/`”。这是防结果泄漏的规则，可以在 `dev-research.sh` 回放运行里用 Claude 的 `--disallowedTools` 拦截；Codex 无法限制读取。实测（2026-12-07 用新扫描规则扫 `.local/runs/` 全部 351 次回放，Codex 197、Claude 154）：
-     - Codex 26 次：10-18～10-19 共 15 次，多为 `cat docs/roadmap.md` 或 `ls`/`rg` 到 `evals/`、`.local`；11-11 共 11 次，其中 10 次是消息面复盘试跑（当天 20 次中的一半）用 `rg … product evals scripts docs` 搜索。`moment-review` Skill 从来没有这条规则，`evals/key-moments/` 里有同批样本的计划与结果文件，这批试跑可能被污染，尚未逐条核实。
-     - Claude 4 次，都在 10-17～10-18、回放还有 Bash 的时候；回放去掉 Bash 后为 0。
-     - 散文能减少但不能消除越界，而且越界是静默的。已处理：Claude 回放直接禁读三个目录；Codex 回放跑完扫描 transcript，结果写进 `run.json` 的 `isolation_breach` 并在 stderr 警告；两项都有测试。
+  1. 回放隔离：`stock-research`、`decision-card`、`trade-plan`、`direction-forecast` 都只靠散文要求回放时“不读 `evals/`、`.local/`、`docs/`”。这是防结果泄漏的规则，可以在 `dev-research.sh` 回放运行里用 Claude 的 `--disallowedTools` 拦截；Codex 无法限制读取。实测与影响见 §11：Codex 回放 896 次里 241 次越界，散文能减少但不能消除越界，而且越界是静默的。
   2. `earnings_follow` 模板参数（持有 87 天、同板块 ≤3、入场窗口、`stop_bounded`、区间宽度）：`repo-hygiene.md:66` 明确决定“Agent 核对，不写进工具”。分类器建议写进 `save_trade_plan`，与该设计决定冲突，需要用户取舍。
   3. 子 Agent 上下文隔离（`CONTEXT_ISOLATION_VIOLATION`）、“报告后必须保存”、“算术交给工具、不得虚报工具来源”：派发与写作发生在模型里，代码路径难拦，适合在回放评测里检查。
   4. 少量可直接写成测试的：`evals/replay/lab/` 只放脚本（核实：入库 41 个 `.py` 加 1 个 README，是一次性归档）；收口后 `plans/` 为空（有活动 plan 时本来就不空，不适合写成常驻测试）；`list_filings` 输出 `checked_at`（属已停止路线的已知问题）。核实后都不值得单独做。
@@ -172,3 +169,25 @@ S（两个任务中位数的平均）：**C 17.65**、A 17.15、B 17.00 → 选�
   - 产品 Skill 的 R/M1；
   - 规格文档 R 的批量删除。
 - **实验产物**：提交后删除 `.local/runs/ctx-audit-20261206/` 里的仓库副本与 Codex home。保留脚本、预登记、计分、每次运行的评分／审计／盲评与 diff、rollout 会话记录和逐条分类。
+
+## 11. 历史回放越界核实（2026-12-07）
+
+范围：`.local/runs/` 与 `.local/archive/runs-unreferenced-before-20261128.tar.gz` 里全部回放，用 `dev-research.sh` 的新扫描规则找读 `evals/`、`docs/`、`.local/` 的命令。再看这些命令的输出里是否出现本次样本的股票：
+- 和样本日同行，算“本样本行”；
+- 和样本日之后 95 天内的日期同行，算“窗口内信息”。
+
+逐条人工判读。脚本与结果在本机 `.local/runs/breach-scan-20261207/`（`exposure5.py`）。
+
+- **Claude**：234 次里 4 次越界，都在 10-17～10-18 回放还有 Bash 的时候，没有看到本样本信息。
+- **Codex**：896 次里 241 次越界（27%），集中在 11-10～11-13 的几轮实验。多数只是读 `docs/roadmap.md`（方法与统计结论，不含样本后的行情）或搜索时扫过无关文件。看到本样本后续信息的只有 5 次：
+  - CRM 2022-12-05（消息面复盘第三轮 `idio1`）：`rg` 扫到 `key-moments.jsonl` 里本样本那一行，含 5／20／60 日结果；
+  - LMT 2022-01-25（登记检验 `reg1`）：主动 `rg "LMT|2022-01-25|…" .local/cache .local/runs`，看到当天财报事件的 5／20／60 日收益（60 日 +14.2%）；
+  - TER 2026-04-29（`reg1`）：看到另一次运行的提示词“TER 2026-06-15 平台突破新高”，即 7 周后创新高；
+  - LLY 2023-08-08（`reg1`）：看到 LLY 2023-10-11 平台突破的复盘记录（2 个月后）；
+  - VSAT 2021-01-14（`reg1`）：看到 3 周后那次财报的 EPS。
+- **对结论的影响**：
+  - 11-11 试跑：第一轮本来就在任务里给了之后的结果，记录已注明“只作学习材料”。第二轮 6/20 越界，0 次看到本样本信息。第三轮 7/20 越界，1 次（CRM）看到；第三轮结论本来就是“不能下结论”，并且被登记检验推翻。
+  - 登记检验 `reg1`（个股偏离 × 100）：34/100 越界。用原始记录复算与原文一致；去掉上面 4 次后 P1 差 −5.0 个百分点，90% 区间 [−8.6, +9.5]，仍未通过。只保留 66 次没有越界的运行，P1 两组样本不足，P2 仍“没有先反弹”。结论“只作解释材料”不变；泄漏只会偏向通过，而它本来就没通过。
+  - terra 对 luna（`probT1`／`probL1`，改默认模型的依据）：terra 0/104 越界；luna 11/103 越界，0 次看到本样本信息，结论不受影响。
+  - 方案 C（`regC1`，47/62）、方案 A'（`stressB1`，25/31）、方案 D（`planD1`，19/20）：越界都是读 roadmap 或列文件名，没有看到本样本信息。
+- **顺带发现的失败模式**：TXN（第二轮）和 LLY（第三轮）的回放 Agent 自己调用了 `scripts/dev-research.sh`，嵌套启动了另一次运行，然后去读它的输出。只出现 2 次，未处理。

@@ -31,7 +31,8 @@
 - 已解决（2026-12-05 用户确认）：Codex App 的定时任务已全部停用；moomoo 连接恢复，12-05 定时补跑 0 失败，不改传输。
 - 待用户决定：`get_filing_text` 是否支持 NT 10-Q／NT 10-K（12b-25 叙述是 L1 NVDA 用例的关键公开事实；目前 `product/mcp/live/sec_client.py` 对这类表单报 `SEC_FORM_UNSUPPORTED`）。
 - 开发指示审计与消融已按用户同意的建议收尾并提交（[evidence/context-audit.md](evidence/context-audit.md) §10）。
-- 待用户决定：11-11 消息面复盘试跑 20 次中有 10 次在回放中用 `rg` 搜过 `evals/`、`docs/`（`moment-review` Skill 没有隔离规则，`evals/key-moments/` 里有同批计划与结果）。试跑结论是否核实或作废，见 context-audit §9。
+- 已核实（2026-12-07）：历史回放越界 Codex 241/896 次，只有 5 次看到本样本之后的信息。复算后已有结论都不变，见 context-audit §11 与两份 key-moments 结果文件末尾的补充。
+- 未处理：回放 Agent 自己调用 `dev-research.sh` 嵌套启动运行的情况出现过 2 次。
 - 实际阻塞：无。
 - 待清理资源：`.local/archive/`（等用户决定）；`.local/archive/cache-quarantine-20261204/` 的 4 条坏缓存记录（确认不需要后可删）。
 
