@@ -869,6 +869,8 @@ def get_filing_text(ticker: str, accession: str | None = None, form: str = "10-K
             raise DataToolError("DOCUMENT_NAME_INVALID: an .htm/.html file name from list_filing_documents")
         filing = dict(filing, document_url=filing["document_url"].rsplit("/", 1)[0] + "/" + document)
         section = "full_text"
+    if filing["form"].startswith("NT "):
+        section = "full_text"  # 12b-25 通知没有 Item 分节，叙述在 Part III
     document_record = client.read_document(filing, max_age_seconds=365 * 86400)
     raw = client.cache.read(document_record["cache_record"])
     encoding = "utf-8"

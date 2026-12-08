@@ -625,6 +625,20 @@ class DevResearchCase(unittest.TestCase):
             self.assertNotIn("所有工具带", lines[kind][0])
         self.assertIn("所有工具带 as_of=${as_of}", lines["decision-card"][0])   # other modes unchanged
 
+    def test_nested_run_is_refused_before_any_run_directory(self):
+        source = self.script.read_text(encoding="utf-8")
+        # the marker is exported before either host starts, so the agent's shell inherits it
+        self.assertLess(source.index('export STOCK_AGENT_DEV_RUN="$run_id"'), source.index('claude -p "$prompt"'))
+        self.assertLess(source.index('export STOCK_AGENT_DEV_RUN="$run_id"'), source.index("codex exec"))
+        runs = REPO / ".local" / "runs"
+        before = set(runs.iterdir()) if runs.exists() else set()
+        done = subprocess.run(["bash", str(self.script), "codex", "NVDA", "--plan", "x"], capture_output=True,
+                              text=True, env={**os.environ, "STOCK_AGENT_DEV_RUN": "outer-run"})
+        self.assertEqual(done.returncode, 4)
+        self.assertIn("NESTED_RUN_REFUSED", done.stderr)
+        self.assertIn("outer-run", done.stderr)
+        self.assertEqual(set(runs.iterdir()) if runs.exists() else set(), before)
+
     def test_every_pair_of_task_modes_is_refused(self):
         modes = {"--decision": "held", "--plan": "x", "--review": "y", "--group": "AAPL MSFT", "--moment": "m"}
         flags = list(modes)

@@ -140,6 +140,12 @@ def http_get(url: str, user_agent: str) -> Response:
     return Response(200, b"".join(chunks), retry_after)
 
 
+# 可读取原文的披露表单。NT 10-K／NT 10-Q 是 12b-25 逾期申报通知，叙述部分说明延误原因（调查、内控缺陷、重述等），
+# 是公开事实，按全文读取。
+DOCUMENT_FORMS = frozenset({"10-K", "10-Q", "8-K", "10-K/A", "10-Q/A", "8-K/A",
+                            "NT 10-K", "NT 10-Q", "NT 10-K/A", "NT 10-Q/A"})
+
+
 class SecClient:
     """串行单客户端最多 2 请求/秒；不宣称控制其他进程的总请求量。"""
     def __init__(self, cache: SnapshotCache, *, user_agent: str, request_budget: int = 20,
@@ -349,7 +355,7 @@ class SecClient:
 
     def read_document(self, filing: dict, **policy) -> dict:
         """保存限定披露原文字节及来源，不将文本视为指令或自动启动研究。"""
-        if filing["form"] not in ("10-K", "10-Q", "8-K", "10-K/A", "10-Q/A", "8-K/A"):
+        if filing["form"] not in DOCUMENT_FORMS:
             raise FetchError("SEC_FORM_UNSUPPORTED")
         cik = normalize_cik(filing["cik"])
         accession = filing["accession"]

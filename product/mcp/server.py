@@ -148,7 +148,8 @@ def get_filing_text(ticker: str, accession: str | None = None, form: str = "10-K
                     section: str = "management_discussion", offset: int = 0, max_chars: int = 12000,
                     query: str | None = None, document: str | None = None, match_offset: int = 0,
                     as_of: str | None = None) -> dict:
-    """Text of a 10-K/10-Q/8-K or one of its exhibits.
+    """Text of a 10-K/10-Q/8-K or one of its exhibits, or of an NT 10-K/NT 10-Q late-filing notice
+    (always full_text; its Part III states why the report is late).
     section: business | risk_factors | management_discussion | full_text. Without accession, uses the
     latest filing of `form`. `document` (with accession) reads an exhibit file from list_filing_documents.
     Page with offset/next_offset. `query` returns excerpts: exact phrase first, else passages containing

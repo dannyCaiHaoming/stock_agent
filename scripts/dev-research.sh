@@ -29,6 +29,12 @@ main() {
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 usage() { sed -n '2,24p' "$0"; exit 2; }
+# 产品运行里的 Agent 不得再启动一次运行（Codex 回放出现过 Agent 自己调用本脚本、再去读那次运行的输出）。
+# 标记由下方 export 传给宿主及其 shell；Claude 回放没有 Bash，非回放只放行 curl 与 moomoo 脚本，主要拦 Codex。
+if [ -n "${STOCK_AGENT_DEV_RUN:-}" ]; then
+  echo "NESTED_RUN_REFUSED: already inside product run ${STOCK_AGENT_DEV_RUN}; do not start another run from it" >&2
+  exit 4
+fi
 [ $# -ge 2 ] || usage
 host="$1"; ticker="$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')"; shift 2
 model=""; extra=""; as_of=""; tag=""; group=""; moment=""; decision=""; seed=""; plan=""; review=""; seed_plans=""
@@ -95,6 +101,7 @@ if [ -n "$review" ]; then
   [ -z "$as_of" ] || prompt="计划复核，历史回放模式：数据截至 ${as_of}，信息截止为 ${as_of} 当天结束（纽约 23:59，含当天收盘后发布的公告），把那一刻当作现在。plan_id ${review}，股票 ${ticker}。按 plan-review Skill 完成并保存，带 as_of 参数的数据工具都传 as_of=${as_of}；计划工具由会话回放设置自动限定。不得使用你对该日期之后事件的记忆。${extra}"
 fi
 export STOCK_AGENT_RUN_MODEL="$model"
+export STOCK_AGENT_DEV_RUN="$run_id"
 # 公开历史（预期、新闻、社区存档）只读根：数据目录指向本次运行目录，但历史仍读正式存档。
 history_dir="$repo/.local/data/history"
 export STOCK_AGENT_HISTORY_DIR="$history_dir"
