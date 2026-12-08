@@ -136,7 +136,7 @@ PY
     --allowedTools "Skill" "Read" "Glob" "Grep" "ToolSearch" "mcp__stock-data__*" "Agent" "Task" ${bash_tools[@]+"${bash_tools[@]}"} \
     --disallowedTools "Bash(curl * -o *)" "Bash(curl * --output *)" ${replay_deny[@]+"${replay_deny[@]}"} \
     --output-format stream-json --verbose \
-    > "$run_dir/transcript.jsonl" 2> "$run_dir/stderr.log" || status=$?
+    < /dev/null > "$run_dir/transcript.jsonl" 2> "$run_dir/stderr.log" || status=$?
 else
   # workspace-write + [sandbox_workspace_write] network_access=true：允许 moomoo 公开 HTTP 与本机 OpenD 连接。
   # 调试运行不读取、也不生成 Codex 全局记忆（~/.codex/memories 含旧项目规则）。
