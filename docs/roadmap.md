@@ -1,10 +1,22 @@
 # Roadmap
 
-最后更新：2026-12-04。开发状态与下一步以 [fucxxx-codex-spec/handoff.md](../fucxxx-codex-spec/handoff.md) 为准；各 MVP 状态见总设计 [§0](../fucxxx-codex-spec/design.md#0-当前位置)。2026-10-12 的原始规划、逐日进度、已停止的 Decision-First 全节、截至 2026-11 的旧阶段表与早期结论都在 [history/roadmap-history.md](history/roadmap-history.md)。
+最后更新：2026-12-10。开发状态与下一步以 [fucxxx-codex-spec/handoff.md](../fucxxx-codex-spec/handoff.md) 为准；各 MVP 状态见总设计 [§0](../fucxxx-codex-spec/design.md#0-当前位置)。2026-10-12 的原始规划、逐日进度、已停止的 Decision-First 全节、截至 2026-11 的旧阶段表与早期结论都在 [history/roadmap-history.md](history/roadmap-history.md)。
 
-## 当前路线：交易计划生命周期（2026-11-28 起）
+## 当前路线：多策略发现、无污染验证与每日交易清单 Harness（2026-12-09 起）
 
-设计全文见总设计 [fucxxx-codex-spec/design.md](../fucxxx-codex-spec/design.md)（来源：三模型方向研究与 Codex `gpt-6.2-astra` 审计，记录在 `.local/runs/direction-research-20261128/`、`.local/runs/lifecycle-design-20261128/`）。§8 已于 2026-11-28 由用户回答（120 天内、最多 8 只；纸面；L1 按预算；P2 先不开跑）。
+用户 2026-12-09 决定把产品升级为 Harness：机制化策略在开发池上由 Researcher Agent 演化，只有通过不可变门槛 v1 与未接触股票池一次性盲测的策略进入每日纸面交易清单；Codex `gpt-6.2-astra` 只读审计每个 MVP 的关键决策。总设计 [fucxxx-codex-spec/design.md](../fucxxx-codex-spec/design.md)，MVP 1 子设计 [harness-core.md](../fucxxx-codex-spec/designs/harness-core.md)。
+
+| MVP | 内容 | 状态 |
+| --- | --- | --- |
+| 1 Harness Core | 评估底座、门槛 v1、盲测池隔离、S1a 基线体检 | 已验收：规则与实现 v1 冻结，盲测池 425 未被读取 |
+| 2 多头快循环 | Researcher 演化 ≥ 10 轮，至多 3 个候选送盲测半池 A | 已验收：12 轮，复判后无开发合格者，半池 A 未用 |
+| 3 空头与多空 | 多空策略整体评判（对冲模块验证延至实现第 2 版），半池 B | 已验收：最好的 T0020 除 D2 外全过，复判后无开发合格者，半池 B 未用 |
+| 4 前瞻竞技场与 LLM 影子 | 研究账前瞻双轨记账，影子模式 | 阶段签署：预演通过，研究账 T0020 冻结（前瞻起点 2026-12-10） |
+| 5 每日清单 | 盘后统一入口、Daily Action List、对账与降级 | 已验收：门槛 v1 下无晋级策略，清单如实为空 |
+
+## 前一路线：交易计划生命周期（2026-11-28 起，功能冻结）
+
+前一路线的总设计存档在 [history/design-lifecycle-2026-11-28.md](history/design-lifecycle-2026-11-28.md)（来源：三模型方向研究与 Codex `gpt-6.2-astra` 审计，记录在 `.local/runs/direction-research-20261128/`、`.local/runs/lifecycle-design-20261128/`）。§8 已于 2026-11-28 由用户回答（120 天内、最多 8 只；纸面；L1 按预算；P2 先不开跑）。
 
 为什么换：大盘股单股 60 日方向判断已多轮证明约等于抛硬币；可核实的优秀交易者优势不在胜率，而在“小亏截断、赢家拿住”，这是一笔交易全生命周期的性质，固定窗口的单张决策卡表达不了。用户不要纯量化因子控制买卖，所以由 Agent 负责计划与复核中的判断，Python 只做风险算术、成交模拟与结算。
 
