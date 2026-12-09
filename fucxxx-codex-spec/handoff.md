@@ -13,7 +13,7 @@
 - MVP 4 阶段签署：`product/arena/` 前瞻竞技场 + LLM 影子双轨，预演通过；研究账 T0020 已冻结（`evals/harness/arena/research-T0020/book.json`，前瞻起点 **2026-12-10**），真实日周期与真实否决链路待前瞻日出现后签，[evidence/harness-mvp4-acceptance.md](evidence/harness-mvp4-acceptance.md)。
 - MVP 5 已验收：`product/daily/` 每日清单，只来自可信注册表截面里的晋级策略；门槛 v1 下真实清单为空（2026-12-10 运行：截面 78 行、晋级 0、动作 0），[evidence/harness-mvp5-acceptance.md](evidence/harness-mvp5-acceptance.md)。
 - 最新有效设计：总设计 [design.md](design.md)；子设计 [harness-core](designs/harness-core.md)（冻结）、[harness-long](designs/harness-long.md)、[harness-hedge](designs/harness-hedge.md)、[harness-llm](designs/harness-llm.md)、[harness-daily](designs/harness-daily.md)；当前无活动 plan。前一路线总设计存档 [docs/history/design-lifecycle-2026-11-28.md](../docs/history/design-lifecycle-2026-11-28.md)。
-- 最近已核对的代码基线与相关未提交改动：`main` ed4dbd2；未提交：新总设计、5 份 Harness 子设计与 5 份验收证据、存档文件、`product/harness/`、`product/arena/`、`product/daily/`、`product/skills/strategy-researcher/`、`evals/harness/`（冻结清单、审计记录、注册表、股票池、24 个策略目录、竞技场账本）、Harness 脚本（`harness.py`、`harness-researcher.sh`、`harness-arena.py`、`harness-daily.py`）与测试、`.claude/hooks/holdout_guard.py` 与 `.claude/settings.json`、README；commit／push 等用户确认（见“待处理”）。
+- 最近已核对的代码基线：`main` 与分支 `harness-v1` 都指向 Harness MVP 1–5 收口版本（见“待处理”第 1 项的提交）；工作区只剩未入库的 `.handoff/`。
 - 项目文档入口：[README 文档地图](../README.md#文档地图)（2026-12-10 已同步 Harness 命令与目录）。
 - 项目有效指令与 Skill 主入口：[AGENTS.md](../AGENTS.md)“开发协作”；Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`（2026-12-09 读取主入口、design 能力、`references/design-and-plan.md`、plan 能力与模板）。
 
@@ -27,7 +27,7 @@
 
 ## 待处理
 - 等待用户决定（Harness 收口，2026-12-10）：
-  1. **commit／push**：上列全部未提交改动（按“设计与证据 / Harness 代码与测试 / evals 账本与策略 / 钩子与设置 / README”分组提交）；前一路线已完成待提交的 NT 表单与 `dev-research.sh` 改动、前瞻 v2 账本追加也在工作区。
+  1. **commit／push**：2026-12-10 用户同意先提交并建立分支：已在 `main` 分组提交（e5c09f3 Harness 底座、d542d06 evals／harness、79bf4ca 竞技场与每日清单、93491d9 文档、487f714 前瞻 v2 账本），并建立分支 `harness-v1` 指向本次收口版本；**未 push**（push 另需用户同意）。`.handoff/`（旧插件快照）仍不入库。
   2. **竞技场账本位置**：`evals/harness/arena/`（按前瞻 v2 账本放 `evals/` 的先例；AGENTS.md 规定运行产物放 `.local/runs/`，账本是否属例外）。
   3. **每日定时运行**：美东收盘两小时后依次运行 `scripts/harness-arena.py daily` 与 `scripts/harness-daily.py run`（是否用 T3 定时任务）。
   4. **实现第 2 版 + 门槛 v2**（须另起门槛版本、N 重新计数、新的盲测安排）：修复对冲调仓与回补（v1 已知缺陷）、注册表 `demotion` 命令；D2 在 N≈40–60 时要求年化 IR 约 1.4，两轮 MVP 最好 SR 0.126；可交易 ETF 菜单不含主题 ETF。是否启动、范围如何，由用户定。
