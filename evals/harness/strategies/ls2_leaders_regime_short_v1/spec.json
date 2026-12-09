@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "ls2_leaders_regime_short",
+  "version": 1,
+  "family": "earnings_long_short",
+  "mechanism_hypothesis": {
+    "mechanism": "Long leg: unchanged s1b v8 earnings repricing in leading sectors (check_day fixed at 30, the value the dev-pool parameter table chose for every year). Short leg: when most stocks have fallen over the past month AND the benchmark's recent volatility exceeds its longer-run volatility, forced sellers (margin calls, risk-parity and vol-target funds de-levering, redemption-driven selling) are active and de-leveraging is serial: it spreads over days to weeks because large holders cannot exit at once. Index drawdown risk is higher than usual in that state and dip-buyers are slow to arrive. A short in the benchmark ETF is open only in that state and closed when either condition clears; in calm and rising markets it is not held, so it does not fight the long-run equity premium most of the time. It also lowers net exposure exactly when the long book (which lost in 2021 and 2025 pullbacks) is most exposed.",
+    "economic_rationale": "MVP 3 round 1 showed that the single-name earnings short leg lost (mean R -0.55, win rate 22.5%). This round drops it and keeps the long leg identical, replacing it with a rarely-open index short whose edge, if any, comes from persistence of stress states rather than from stock selection. Costs: ETF borrow 0.5% a year only while held; the main risk is sharp V-shaped rebounds after capitulation (March 2020, April 2025) that cut a short that opened late. The whole book is judged by the gates, not the short in isolation.",
+    "mechanism_class": "risk_regime_hedge",
+    "falsifiers": [
+      "The index short loses money in aggregate on the dev pool (tag regime_short trades with mean R at or below 0): stress states mean-revert faster than they persist.",
+      "Average net exposure stays near the long-only 0.5-0.8 because the short is almost never open, or it is open in more than a third of sessions (then it is a bearish bet, not a state trade).",
+      "Fewer than 4 of 6 years beat SPY, or 2020 and 2025 (V-shaped rebounds) are worse than T0015 by more than the 2022 gain.",
+      "Max drawdown exceeds T0015's 24%: the short adds variance instead of removing it."
+    ],
+    "expected_regime": "Persistent sell-offs and grinding bear phases (2022, early 2020); weak in V-shaped recoveries."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": ["SPY"]},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K (long leg only)", "mechanism_link": "size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k (long leg only)", "mechanism_link": "where allocator flow is going, so the revision meets a funded bid"},
+    {"name": "decline_breadth", "definition": "share of universe names whose close is below their close sigma_window sessions ago", "mechanism_link": "broad simultaneous selling signals forced, non-selective sellers rather than a single-name story"},
+    {"name": "volatility_expansion", "definition": "benchmark realised daily volatility over the last sigma_window sessions exceeds that over the last rs_window sessions", "mechanism_link": "rising volatility triggers vol-target and risk-parity de-leveraging, which is serial and spreads the selling over days"}
+  ],
+  "entry_mechanism": {"description": "Longs: buy at the open after D0. ETF short: open the benchmark short at the next open on a day when both stress conditions hold and no benchmark short is held.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long_short", "risk_per_trade": 0.015, "max_positions": 9, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.2, "gross_cap": 1.2, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "broad-market benchmark for sector strength, the strategy's hurdle, and the instrument shorted in stress states"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend, and the longer-run volatility window"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "about one month: stock sigma, breadth look-back and short volatility window"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v8: larger excess reaction means larger revision"},
+      "check_day": {"value": 30, "justification": "the value the dev-pool parameter table selected for every year in T0015's grid (15, 20, 30)"}
+    },
+    "free_params": {
+      "breadth_min": {"grid": [0.6, 0.7, 0.8], "justification": "share of names that must be down over a month for a broad forced-selling state: 0.6 is a clear majority, 0.8 only violent sell-offs; higher means the short is open less often"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

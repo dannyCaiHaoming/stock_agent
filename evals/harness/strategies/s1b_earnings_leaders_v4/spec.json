@@ -1,0 +1,47 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s1b_earnings_leaders",
+  "version": 4,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive earnings reaction versus the sector ETF signals an upward expectation revision; analysts and institutions update models and positions over several sessions. When the issuer sits in a sector that is currently leading SPY, allocators already overweight the theme and have a funded bid for confirmed earners, so the repricing is bigger and lasts longer than in a lagging sector. The bigger the first-day excess reaction, the bigger the revision that slower holders still have to chase.",
+    "economic_rationale": "Same as s1b v2 with ONE change: reaction_threshold becomes a grid of 8% and 12% (v2: 5%) and top_k is fixed at 5. Every prior variant has turnover 7-13x and per-trade edge of only 0.1-0.3R, too small to pay costs. The mechanism says revision size scales with the surprise, so requiring a larger excess reaction selects fewer trades with larger edge per trade and lower turnover. Stop geometry (reaction-day low, 2-4 sigma clip, 3R backstop) and 60-session hold unchanged. Risk: larger reactions are also more crowded and may be partly reversed, and fewer trades lower exposure and sample size (D9).",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "Mean R does not rise above v2's 0.28R at the higher thresholds: larger reactions are not larger revisions, just more crowded.",
+      "Gross exposure falls below 50% or trades per year below 30, so D9 or the excess return fails through under-investment.",
+      "Share of trades below -2R exceeds 5% because large reaction-day ranges widen stops to the 4-sigma cap.",
+      "Annual excess return versus SPY stays negative in at least 4 of 6 years."
+    ],
+    "expected_regime": "Earnings seasons with persistent sector leadership; weak when large gaps mean-revert."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 60, "manage": false},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.01, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "middle of the earlier 3/5/7 grid: about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"}
+    },
+    "free_params": {
+      "reaction_threshold": {"grid": [0.08, 0.12], "justification": "excess first-day reaction vs sector; larger values select larger revisions"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

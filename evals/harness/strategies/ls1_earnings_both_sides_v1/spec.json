@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "ls1_earnings_both_sides",
+  "version": 1,
+  "family": "earnings_long_short",
+  "mechanism_hypothesis": {
+    "mechanism": "Earnings reactions measured against the sector ETF reveal an expectation revision that slower holders only complete over weeks (post-earnings drift). Upside revisions in leading sectors meet a funded bid (the long leg, unchanged from s1b v8). Downside revisions in lagging sectors meet the opposite: allocators are already underweight the theme, holders of a disappointing name face redemptions, stop-outs and analyst downgrades spread over several sessions, and short sellers are capital-constrained and cost-sensitive so the drift is not fully arbitraged. The short leg is the mirror of the long leg: a large negative excess reaction, in a bottom-ranked sector, on a name with borrow, exited when the name stops underperforming its sector.",
+    "economic_rationale": "Single-sided earnings strategies fail D2 because most of their return comes from a few right-tail winners and the book is long-only in bear years. A mirrored short leg takes a second, plausibly independent stream of event trades (negative reactions are as frequent as positive ones), lowers net exposure when leadership is narrow, and should improve the monthly active Sharpe if the downside drift is real. Costs: borrow fees (1% to 10% by liquidity), short squeezes, and the asymmetry that bad-news reactions often mean-revert faster than good-news ones.",
+    "mechanism_class": "weak_stock_short",
+    "falsifiers": [
+      "Short-leg trades (tag earnings_short) have mean R at or below 0 or lose to the paired same-day random shorts: no downside drift beyond sector beta.",
+      "Squeeze losses push R below -2 on more than 5% of trades (D6) or drawdown exceeds the long-only v8's 24%.",
+      "Fewer than 4 of 6 years beat SPY, notably 2023 and 2024 when shorts in lagging sectors fought a rising market.",
+      "Monthly active Sharpe does not rise above v8's 0.124: the second leg adds variance, not edge."
+    ],
+    "expected_regime": "Dispersed markets with sector rotation, where lagging sectors keep lagging; weak in violent short-covering rallies."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K; positive for the long leg, negative for the short leg", "mechanism_link": "size and sign of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, ranked; top top_k sectors host longs, bottom top_k host shorts", "mechanism_link": "where allocator flow is arriving or leaving, so the revision meets a bid or an absent buyer"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "excess_since_entry", "definition": "issuer return since the fill minus its sector ETF's return from the entry-day open; the long exits when it is below zero, the short exits when it is above zero, once the position is check_day sessions old", "mechanism_link": "tests whether the post-revision drift is still running in the trade's direction"}
+  ],
+  "entry_mechanism": {"description": "Trade at the open of the session after D0: buy strong reactions in leading sectors, short weak reactions in lagging sectors.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long_short", "risk_per_trade": 0.015, "max_positions": 10, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.4, "gross_cap": 1.3, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors lead, and the mirrored bottom half lags"},
+      "sigma_window": {"value": 20, "justification": "unchanged from s1b v8"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged from s1b v8: room for the reaction-day retest"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from s1b v8 for the long leg"},
+      "check_day": {"value": 20, "justification": "middle of the v8 grid (15, 20, 30); about four weeks before the drift test starts"}
+    },
+    "free_params": {
+      "short_threshold": {"grid": [0.08, 0.12, 0.16], "justification": "magnitude of the negative excess reaction required to short; 0.12 mirrors the long leg, 0.08 admits more trades, 0.16 only severe disappointments; shorts carry squeeze risk so the asymmetric choice is informative"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

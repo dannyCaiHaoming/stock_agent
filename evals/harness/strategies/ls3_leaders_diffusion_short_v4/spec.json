@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "ls3_leaders_diffusion_short",
+  "version": 4,
+  "family": "earnings_long_short",
+  "mechanism_hypothesis": {
+    "mechanism": "Same mechanism and plugin as v2/v3 (earnings repricing in leading sectors long; failing-diffusion sector ETF short). T0021 (max_positions 14) tested the 'more independent events' idea and it failed: mean R fell 0.35 to 0.26, D7 failed, D2 not improved. The extra slots were filled by lower-priority events (priority = reaction size), i.e. smaller revisions that carry less drift. v4 tests the opposite capacity direction: fewer slots (6) so that only the largest same-period reactions are held, concentrating on the highest-revision events and leaving capital in cash otherwise.",
+    "economic_rationale": "Drift after earnings scales with the size of the expectation revision; ranking by reaction size with a scarce slot count is a selection on revision size. If T0021's dilution is the cause, a tighter book raises per-trade edge. It also lowers average exposure, which with a 2024-dominated record may lower beta to the one big year. Risk: fewer positions means more idiosyncratic variance per month, so monthly SR may not improve; falsified if it does not. diffusion_min fixed at 0.4.",
+    "mechanism_class": "sector_leadership_diffusion",
+    "falsifiers": [
+      "Mean R does not exceed v2's 0.35: slot scarcity does not select better events.",
+      "Monthly active SR (v2 0.110) does not rise.",
+      "Fewer than 4 of 6 years beat SPY.",
+      "2024 supplies more than about 87% of threshold-period excess."
+    ],
+    "expected_regime": "Earnings seasons with many qualifying reactions (selection binds); little change when few events occur."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": ["XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return (long leg only)", "mechanism_link": "size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, ranked, top_k kept (long leg selects leaders; short leg selects previously crowded leaders)", "mechanism_link": "where allocator flow went, hence which positioning can unwind"},
+    {"name": "sector_participation", "definition": "share of the sector's universe stocks with a positive return over the last sigma_window sessions", "mechanism_link": "narrow participation means the leadership is no longer broadly funded"},
+    {"name": "recent_lag_vs_benchmark", "definition": "sector ETF return minus benchmark return over sigma_window sessions", "mechanism_link": "confirms flow has already started to leave, avoiding shorting a leader merely pausing while ahead"}
+  ],
+  "entry_mechanism": {"description": "Longs: buy at the open after D0. Sector ETF short: next open after a day on which a top_k leading sector lags the benchmark over a month with participation below diffusion_min.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long_short", "risk_per_trade": 0.015, "max_positions": 6, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.3, "gross_cap": 1.3, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "broad-market benchmark for sector strength and the hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading; also the minimum constituent sample for participation"},
+      "sigma_window": {"value": 20, "justification": "about one month: stock sigma, participation and lag look-back"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v8: larger excess reaction means larger revision"},
+      "check_day": {"value": 30, "justification": "the value the dev-pool parameter table selected in T0015's grid"}
+    },
+    "free_params": {
+      "diffusion_min": {"grid": [0.4], "justification": "fixed at the middle of v2's grid; this round changes only capacity"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

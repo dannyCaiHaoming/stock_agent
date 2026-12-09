@@ -1,0 +1,50 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "ls3_leaders_diffusion_short",
+  "version": 6,
+  "family": "earnings_long_short",
+  "mechanism_hypothesis": {
+    "mechanism": "Same entries as T0020 (earnings repricing longs in leading sectors, plus short of a leading sector ETF whose leadership is failing to diffuse). Only the long exit changes. In T0020 the long leg has no relative-strength protection before check_day 30, so a name whose earnings reaction is rejected in the first days (reaction fully given back versus its sector, often through a gap) is held until the 3R hard stop or the day-30 check; this is where the -7R tail and the 37% whipsaw share come from. The post-earnings drift thesis says the first-day expectation revision is under-reacted to and then persists; if within the first sessions the stock loses early_drop of excess return against its own sector ETF, the revision has been rejected by the marginal buyer and the premise is falsified, so we exit early. After check_day the original any-negative-excess rule applies.",
+    "economic_rationale": "Drift after earnings arises because investors anchor on prior estimates and update slowly; a stock that immediately falls well behind its sector after a strong reaction shows the slow-updating story is not operating (e.g. the reaction was a one-off squeeze or guidance was questioned). Cutting these early limits tail loss without the entry filter that hurt in T0023 (which removed good pullback entries). A threshold large enough to tolerate ordinary retest noise (about 1 to 2 weeks of sector-relative sigma) keeps winners that dip and recover. Risk: whipsaw exits of eventual winners, extra turnover costs.",
+    "mechanism_class": "sector_leadership_diffusion",
+    "falsifiers": [
+      "Mean R of long trades exited with reason early reversal is above the mean R of the same trades under T0020 (the exit sells winners that would have recovered).",
+      "Trades beyond -2R stay above 1% or worst R stays below -5R: the tail is gaps the early rule cannot catch.",
+      "Mean excess over SPY falls below T0020's 9.2% or fewer than 4 of 6 years beat SPY.",
+      "D3 p rises above 0.05: the early exit damages same-day selection gain."
+    ],
+    "expected_regime": "Helps when earnings reactions fail within days (2021 and 2025 chop); costs in V-shaped rebounds where winners retest first."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": ["XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return (long leg only)", "mechanism_link": "size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, ranked, top_k kept", "mechanism_link": "where allocator flow went, hence which positioning can unwind"},
+    {"name": "sector_participation", "definition": "share of the sector's universe stocks with a positive return over the last sigma_window sessions", "mechanism_link": "narrow participation means the leadership is no longer broadly funded"},
+    {"name": "excess_since_entry", "definition": "stock return since fill minus sector ETF return since entry open", "mechanism_link": "whether the post-earnings repricing is persisting; large early negative values falsify the drift premise"}
+  ],
+  "entry_mechanism": {"description": "Unchanged from T0020. Longs: buy at the open after D0. Sector ETF short: next open after a day on which a top_k leading sector lags the benchmark over a month with participation below diffusion_min.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long_short", "risk_per_trade": 0.015, "max_positions": 9, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.3, "gross_cap": 1.3, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "broad-market benchmark for sector strength and the hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading; also minimum constituent sample"},
+      "sigma_window": {"value": 20, "justification": "about one month: stock sigma, participation and lag look-back"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v8: larger excess reaction means larger revision"},
+      "check_day": {"value": 30, "justification": "the value the dev-pool parameter table selected in T0015's grid"}
+    },
+    "free_params": {
+      "diffusion_min": {"grid": [0.4], "justification": "single value: the middle value T0020's parameter table selected; held fixed so this round varies only the exit"},
+      "early_drop": {"grid": [0.04, 0.07, 0.10], "justification": "excess return versus own sector (fraction) lost since entry that triggers an early exit before check_day: 4% is under one weekly sector-relative sigma for typical names, 10% roughly the size of the reaction threshold so the whole revision is given back"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

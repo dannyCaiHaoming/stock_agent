@@ -1,0 +1,15 @@
+{
+ "about": "Subject tokens in research records that map to no issuer in the SEC ticker history (archived snapshots since 2017-08), the current SEC file or the Nasdaq rename table; each is classified as a non-issuer after review (design harness-core.md section 4.2). The frame builder stops on any unclassified token. Reviewed 2026-12-09 by the main session (.local/runs/light-forecast-2026/run-D.sh uses the seven group labels).",
+ "non_issuer": {
+  "COMMUNICATION": "peer-group label (direction-forecast batch)",
+  "CONSUMER": "peer-group label (direction-forecast batch)",
+  "ENERGYMAT": "peer-group label (direction-forecast batch)",
+  "FINANCIALS": "peer-group label (direction-forecast batch)",
+  "HEALTHCARE": "peer-group label (direction-forecast batch)",
+  "INDUSTRIALS": "peer-group label (direction-forecast batch)",
+  "TECHNOLOGY": "peer-group label (direction-forecast batch)",
+  "SMH": "ETF (VanEck Semiconductor)",
+  "XLK": "ETF (Technology Select Sector SPDR)",
+  "^VIX": "index (CBOE Volatility Index)"
+ }
+}

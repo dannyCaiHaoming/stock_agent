@@ -1,0 +1,41 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s1a_earnings_follow",
+  "version": 1,
+  "family": "earnings_follow",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive price reaction to an earnings release, measured against the company's sector ETF, signals that the market's earnings expectations were revised up; analysts and institutions update models and positions over several sessions, so the repricing continues after the first reaction day (the strong-reaction subset of post-earnings drift).",
+    "economic_rationale": "Expectation revisions and fund rebalancing are slow and capacity-limited, so part of the repricing happens after the first session; the stop on the reaction-day low exits when the market rejects the revision.",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "Within 60 sessions most entries fall back through the reaction-day low (the revision was not sustained).",
+      "Average R of entries in the 2026-07 to 2026-11 window and in forward trading is negative.",
+      "Entries do not beat same-day random entries with the same stop geometry."
+    ],
+    "expected_regime": "Any market regime; earnings seasons four times a year."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 60, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0 (strategy v2, phase A).", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 2, "max_hold_sessions": 60, "manage": false},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.003, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "reaction_threshold": {"value": 0.05, "justification": "strategy v2 S1a cut: excess reaction vs sector of at least +5% (phase A, frozen)"},
+      "sigma_window": {"value": 20, "justification": "strategy v2: sigma from the 20 daily returns up to D0 (earnings_follow_levels)"},
+      "stop_lo_sigma": {"value": 1, "justification": "strategy v2: stop distance at least one daily sigma of the fill open"},
+      "stop_hi_sigma": {"value": 4, "justification": "strategy v2: stop distance at most four daily sigmas of the fill open"}
+    },
+    "free_params": {}
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

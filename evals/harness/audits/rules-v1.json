@@ -1,0 +1,11 @@
+{
+ "approved_by": "user_ruling",
+ "frozen_at": "2026-12-09T02:50:04Z",
+ "manifest": "evals/harness/manifests/rules-v1.json",
+ "manifest_sha256": "7a83effece3207e154a06f7cebeb3f2c29c24cd33c749791ce5740002c0b85f0",
+ "report": ".local/runs/astra-harness-mvp1-r6/astra-audit.md",
+ "report_sha256": "b0457b865db4bf5ed1aac520e32326073945c35b783ed8b509a885e6912b4a09",
+ "user_ruling": ".local/runs/harness-rules-freeze/user-ruling.md",
+ "user_ruling_sha256": "37196229ecc9dc5f2e31eb25071fe07825a11ecbf40730c8b95a35374b6a631a",
+ "verdict": "BLOCK"
+}

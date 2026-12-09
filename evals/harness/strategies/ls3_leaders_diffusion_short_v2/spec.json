@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "ls3_leaders_diffusion_short",
+  "version": 2,
+  "family": "earnings_long_short",
+  "mechanism_hypothesis": {
+    "mechanism": "Long leg: unchanged s1b v8 earnings repricing in leading sectors (check_day 30). Short leg: a sector that led over a quarter attracted thematic flow and crowded positioning; when over the last month the sector ETF lags the benchmark AND fewer than diffusion_min of its constituents rose, the rally is no longer being bought broadly (only a few heavyweights hold the ETF up or momentum funds start to exit). Crowded holders unwind serially because positions are large and illiquid to exit at once, and dip-buyers anchor on the earlier leadership, so the sector keeps underperforming for weeks. The short is held only while the failure persists and closed when the sector beats the benchmark again or participation recovers, so it is not carried through ordinary leadership.",
+    "economic_rationale": "Round 2 showed the SPY short almost never opened (avg short exposure about 2%) and did not change D2/D3. Sector leadership failure is a more specific and more frequent state than index stress. The long leg buys leaders' earnings beats, the short leg sells leaders' fading breadth, both from the same flow story. Borrow on ETFs is 0.5% a year. Risk: sharp sector rebounds, and dev-pool sectors with few names give noisy participation (a minimum sample is required). v2 is the same mechanism as v1; only the plugin is fixed so manage runs for any ticker type (v1 aborted in the D3 same-day controls).",
+    "mechanism_class": "sector_leadership_diffusion",
+    "falsifiers": [
+      "Trades tagged diffusion_short have mean R at or below 0 on the dev pool: leadership fading does not persist.",
+      "Average short exposure stays under about 5% (the short is almost never open) or net exposure is unchanged from T0015.",
+      "Fewer than 4 of 6 years beat SPY, or maximum drawdown exceeds T0015's 24%.",
+      "Short losses cluster in 2020 and 2023-2024 rebounds so that the added variance exceeds the 2022 gain."
+    ],
+    "expected_regime": "Rotations out of leaders and choppy or falling markets (2021 late, 2022, 2025); weak when leaders keep rallying after a pause."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": ["XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return (long leg only)", "mechanism_link": "size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, ranked, top_k kept (long leg selects leaders; short leg selects previously crowded leaders)", "mechanism_link": "where allocator flow went, hence which positioning can unwind"},
+    {"name": "sector_participation", "definition": "share of the sector's universe stocks with a positive return over the last sigma_window sessions", "mechanism_link": "narrow participation means the leadership is no longer broadly funded"},
+    {"name": "recent_lag_vs_benchmark", "definition": "sector ETF return minus benchmark return over sigma_window sessions", "mechanism_link": "confirms flow has already started to leave, avoiding shorting a leader merely pausing while ahead"}
+  ],
+  "entry_mechanism": {"description": "Longs: buy at the open after D0. Sector ETF short: next open after a day on which a top_k leading sector lags the benchmark over a month with participation below diffusion_min.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long_short", "risk_per_trade": 0.015, "max_positions": 9, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.3, "gross_cap": 1.3, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "broad-market benchmark for sector strength and the hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading; also the minimum constituent sample for participation"},
+      "sigma_window": {"value": 20, "justification": "about one month: stock sigma, participation and lag look-back"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v8: larger excess reaction means larger revision"},
+      "check_day": {"value": 30, "justification": "the value the dev-pool parameter table selected in T0015's grid"}
+    },
+    "free_params": {
+      "diffusion_min": {"grid": [0.3, 0.4, 0.5], "justification": "share of a leading sector's names that must have risen over the month for leadership to count as intact: 0.3 only clear narrowing, 0.5 any below-half participation; lower means the short opens less often"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

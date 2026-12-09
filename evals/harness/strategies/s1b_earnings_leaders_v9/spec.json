@@ -1,0 +1,47 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s1b_earnings_leaders",
+  "version": 9,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive earnings reaction versus the sector ETF signals an upward expectation revision; analysts and institutions update models and positions over several sessions. When the issuer sits in a sector that is currently leading SPY, allocators already overweight the theme and have a funded bid for confirmed earners, so the repricing is bigger and lasts longer than in a lagging sector. The bigger the first-day excess reaction, the bigger the revision that slower holders still have to chase.",
+    "economic_rationale": "Same as s1b v8 (check_day fixed at 30, the best v8 setting) with ONE change: the lookback that defines which sectors are leading, rs_window, becomes the free parameter {40, 90, 120}. v8 used 60 and lost in 2021, when sector leadership rotated (SECTOR_CAPTURE_LOW: winners came from sectors outside the top-3 contributing sectors). Allocator flow into a theme is only a funded bid if the leadership is current; a shorter window (40) follows rotation faster, a longer window (90, 120) requires persistent leadership and filters one-quarter spikes. The pre-registered question is which horizon of leadership carries the funded bid; 60 is already measured in T0015 and is not re-run.",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "No rs_window gives a same-day selection gain (D3) above v8's 0.45R: the horizon of sector leadership is not what carries the edge.",
+      "2021 excess return stays below -15% for every rs_window: the 2021 failure was not a leadership-horizon problem.",
+      "Fewer than 4 of 6 years beat SPY for every rs_window, or mean R falls below 0.5R."
+    ],
+    "expected_regime": "Earnings seasons with identifiable sector leadership; weak when leadership rotates faster than the window or is absent."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "excess_since_entry", "definition": "issuer return since the fill minus its sector ETF's return from the same entry-day open, evaluated daily once the position is check_day sessions old", "mechanism_link": "tests whether the post-revision drift is still continuing; a negative value means the revision is exhausted or reversed"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.015, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "check_day": {"value": 30, "justification": "best v8 setting (about 6 weeks of drift window); fixed so only one action point changes"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v6: larger excess reaction means larger revision"}
+    },
+    "free_params": {
+      "rs_window": {"grid": [40, 90, 120], "justification": "about 2, 4.5 and 6 months of sector leadership: fast-rotation, persistent and long-trend flow; 60 was run in v8"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

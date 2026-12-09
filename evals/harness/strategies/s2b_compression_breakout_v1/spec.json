@@ -1,0 +1,45 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s2b_compression_breakout",
+  "version": 1,
+  "family": "compression_breakout",
+  "mechanism_hypothesis": {
+    "mechanism": "After a long quiet period, holders who wanted to sell have sold and the stock trades in a narrow balance between exhausted supply and patient demand. A close above the range high on volume well above normal means a large buyer or new information has absorbed the remaining supply; with little overhead supply left, price can move far on little additional demand, and slow-reacting institutions keep adding for weeks.",
+    "economic_rationale": "Large buyers must work orders over days, and the market only sees the footprint as volume expansion at the range edge. Positioning before the information is fully diffused is capacity-limited, so the drift persists. The stop at the range low exits if the supply was not absorbed.",
+    "mechanism_class": "volatility_compression_expansion",
+    "falsifiers": [
+      "Entries do not beat same-day random entries with the same stop geometry (volume breakouts carry no information beyond market beta).",
+      "More than half of entries fall back below the range low within 20 sessions (supply was not absorbed).",
+      "Average R in the 2026-07 to 2026-11 window and in forward trading is negative."
+    ],
+    "expected_regime": "Stock-specific information flow in any regime; breakouts fail more when the whole market sells off."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "volatility_compression", "definition": "stdev of the last short_window daily returns divided by stdev of the last long_window daily returns, must be below compress_ratio", "mechanism_link": "quiet trading means sellers are exhausted and supply and demand are balanced"},
+    {"name": "range_high_close", "definition": "close above the highest close of the prior short_window sessions", "mechanism_link": "price has cleared the range where supply was resting"},
+    {"name": "volume_expansion", "definition": "volume at least vol_mult times the prior short_window average", "mechanism_link": "evidence that a large buyer absorbed supply; also ranks candidates"},
+    {"name": "range_low_and_sigma", "definition": "low of the last short_window sessions; population stdev of daily returns over short_window", "mechanism_link": "the range low is where absorption failed; sigma bounds the stop"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after the signal day.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 2, "max_hold_sessions": 60, "manage": false},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.003, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "short_window": {"value": 20, "justification": "one month of trading defines the recent balance range"},
+      "long_window": {"value": 120, "justification": "half a year as the stock's normal volatility reference"},
+      "vol_mult": {"value": 2, "justification": "double normal volume as clear evidence of a large buyer"},
+      "stop_lo_sigma": {"value": 2, "justification": "baseline 1 sigma whipsawed 52%; 2 sigma allows breakout retests"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged from baseline; caps risk per trade"}
+    },
+    "free_params": {
+      "compress_ratio": {"grid": [0.5, 0.7], "justification": "how quiet the recent range must be relative to the stock's own volatility; stricter means cleaner balance but fewer signals"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

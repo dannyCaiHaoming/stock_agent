@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "ls3_leaders_diffusion_short",
+  "version": 5,
+  "family": "earnings_long_short",
+  "mechanism_hypothesis": {
+    "mechanism": "Same book as v2 (max_positions 9, diffusion_min 0.4): earnings repricing long in leading sectors, failing-diffusion sector ETF short. Capacity was ruled out as the lever in T0021/T0022. v5 changes only the long entry filter: an earnings reaction is bought only if its sector also beat the benchmark over the last sigma_window sessions, i.e. sector leadership is still being funded. The reaction-driven drift is a stock-specific repricing, but when the sector's flow is rolling over (leader already lagging the benchmark over the month), the stock's gain tends to be sold by crowded thematic holders and the drift is cut short; the same state is exactly what the short leg treats as the start of a diffusion failure.",
+    "economic_rationale": "2021 was the losing year (-6.9%, -36% vs SPY) with a rotation out of earlier leaders; longs entered in stalled-leader sectors are the candidates for those losses. Requiring recent relative strength > 0 makes long and short legs mutually exclusive per sector and removes longs against the short leg's own thesis. Risk: it removes some good early-rotation entries and lowers trade count; falsified if mean R does not exceed v2 or 2021 does not improve.",
+    "mechanism_class": "sector_leadership_diffusion",
+    "falsifiers": [
+      "Mean R does not exceed v2's 0.35: stalled-leader longs were not the dilutive ones.",
+      "2021 excess vs SPY is not better than v2's year: the 2021 loss was not from rotation stalls.",
+      "Fewer than 4 of 6 years beat SPY, or D9 sample size fails.",
+      "2024 supplies more than about 87% of threshold-period excess."
+    ],
+    "expected_regime": "Rotation periods where leadership alternates; little change in persistent bull trends where leaders keep leading."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": ["XLB", "XLC", "XLE", "XLF", "XLI", "XLK", "XLP", "XLRE", "XLU", "XLV", "XLY"]},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return (long leg only)", "mechanism_link": "size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, ranked, top_k kept", "mechanism_link": "where allocator flow went, hence which positioning can unwind"},
+    {"name": "sector_participation", "definition": "share of the sector's universe stocks with a positive return over the last sigma_window sessions (short leg)", "mechanism_link": "narrow participation means the leadership is no longer broadly funded"},
+    {"name": "recent_lag_vs_benchmark", "definition": "sector ETF return minus benchmark return over sigma_window sessions; long leg requires > 0, short leg requires < 0", "mechanism_link": "whether flow is still entering or already leaving the leading sector"}
+  ],
+  "entry_mechanism": {"description": "Longs: buy at the open after D0 if the sector leads over the quarter and beats the benchmark over the last month. Sector ETF short: next open after a day on which a top_k leading sector lags the benchmark over a month with participation below diffusion_min.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long_short", "risk_per_trade": 0.015, "max_positions": 9, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.3, "gross_cap": 1.3, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "broad-market benchmark for sector strength and the hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading; also the minimum constituent sample for participation"},
+      "sigma_window": {"value": 20, "justification": "about one month: stock sigma, participation and lag look-back (also the new long filter window)"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged: larger excess reaction means larger revision"},
+      "check_day": {"value": 30, "justification": "the value the dev-pool parameter table selected in T0015's grid"}
+    },
+    "free_params": {
+      "diffusion_min": {"grid": [0.4], "justification": "fixed at the middle of v2's grid; this round changes only the long entry filter"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

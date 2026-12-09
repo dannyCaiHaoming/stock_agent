@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s2a_sector_diffusion",
+  "version": 2,
+  "family": "sector_diffusion",
+  "mechanism_hypothesis": {
+    "mechanism": "When funds rotate into a theme, buying reaches the leaders first and the second-line members over weeks, because mandates, position limits and liquidity make allocators scale in gradually. Within the sectors that lead SPY, a member closing at a new multi-month high on abnormal volume shows the flow has reached it; the remaining reallocation keeps bidding it up.",
+    "economic_rationale": "Institutional reallocation is capacity-limited and slow, and sector-level flow is only observable through price and volume, so the advantage is not arbitraged away within a few sessions. The stop sits below the recent consolidation low: losing it means the buyer was absorbed, not that flow continues. v1 had positive expectancy (mean R 0.39) but average gross exposure of only 24-41% because 0.3% risk per trade with 2-4 sigma stops produced tiny positions; the edge was real per trade yet diluted by idle cash. v2 raises only the per-trade risk budget so capital is deployed in proportion to the number of valid signals.",
+    "mechanism_class": "sector_leadership_diffusion",
+    "falsifiers": [
+      "Entries in leading sectors do not beat same-day random entries with the same stop geometry (no diffusion edge beyond sector beta).",
+      "More than half of entries stop out within 20 sessions, especially in weeks when the sector rank turns over.",
+      "Average R in the 2026-07 to 2026-11 window and in forward trading is negative.",
+      "With the larger risk budget, annual excess return versus SPY stays negative in at least 4 of 6 years even though gross exposure now averages above 60%: then the per-trade edge is too small to beat the benchmark, not merely under-deployed."
+    ],
+    "expected_regime": "Markets with persistent sector leadership (2020 recovery, 2021, 2023-2025 AI); weak when leadership rotates every few weeks."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going"},
+    {"name": "new_high_on_volume", "definition": "member closes above its prior high_window-session closing high with volume at least vol_mult times the prior vol_window average", "mechanism_link": "shows the flow has reached this second-line member and supply was absorbed"},
+    {"name": "member_vs_sector_return", "definition": "member return minus sector ETF return over rs_window", "mechanism_link": "ranks candidates by how strongly the flow is concentrating in them when slots are scarce"},
+    {"name": "recent_low_and_sigma", "definition": "low of the last vol_window sessions; population stdev of daily returns over sigma_window", "mechanism_link": "the consolidation low is where the buyer is absorbed if flow fails; sigma bounds the stop so normal noise does not trigger it"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after the signal day.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 2, "max_hold_sessions": 60, "manage": false},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.01, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark the sector's relative strength is measured against, and the strategy's own hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: long enough that sector leadership is a flow trend, short enough to track rotation"},
+      "high_window": {"value": 60, "justification": "same quarter horizon: a new quarterly high means prior holders' supply is cleared"},
+      "vol_window": {"value": 20, "justification": "one month: the normal-demand volume reference and the consolidation-low lookback for the stop"},
+      "vol_mult": {"value": 1.5, "justification": "volume 50% above normal as evidence of new buyers rather than drift"},
+      "sigma_window": {"value": 20, "justification": "same as baseline S1a sigma window"},
+      "stop_lo_sigma": {"value": 2, "justification": "baseline 1 sigma stopped out 52% of trades (STOP_WHIPSAW); 2 sigma gives breakout retests room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged from baseline; caps risk per trade"}
+    },
+    "free_params": {
+      "top_k": {"grid": [2, 3, 4], "justification": "number of leading sectors admitted; same grid as v1 so the only change versus T0003 is the risk budget"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

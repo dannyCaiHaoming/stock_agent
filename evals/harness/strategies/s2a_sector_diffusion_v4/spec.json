@@ -1,0 +1,50 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s2a_sector_diffusion",
+  "version": 4,
+  "family": "sector_diffusion",
+  "mechanism_hypothesis": {
+    "mechanism": "When funds rotate into a theme, buying reaches the leaders first and the second-line members over weeks, because mandates, position limits and liquidity make allocators scale in gradually. A sector that has stayed among the leaders versus SPY for a sustained stretch is one where the reallocation is established rather than a short spike; within it, a member closing at a new quarterly high on abnormal volume shows the flow has reached it, and the remaining reallocation keeps bidding it up.",
+    "economic_rationale": "Institutional reallocation is capacity-limited and slow, and sector flow is observable only through price, so the advantage is not arbitraged away within a few sessions. v2 bought as soon as a sector entered the top ranks, including sectors that jumped in on a transient move and then rotated out (T0006 showed that merely staying in the front half is not a useful hold signal, and that the 60-session cap was not the main drag). v4 changes only entry timing: the sector must have been in the top_k both now and persist_lag sessions ago, so entries happen where leadership has already lasted and fresh entrants are skipped. Exits, stops and sizing are identical to v2.",
+    "mechanism_class": "sector_leadership_diffusion",
+    "falsifiers": [
+      "Persistence filter does not raise mean R or same-day selection gain over v2 (T0005): then leadership age carries no information beyond current rank.",
+      "More than half of entries stop out within 20 sessions in weeks when the sector rank turns over.",
+      "Annual excess return versus SPY stays negative in at least 4 of 6 years: the per-trade edge is too small to beat the benchmark.",
+      "Trade count falls below the sample-size gate with no improvement in mean R: the filter only removes samples."
+    ],
+    "expected_regime": "Markets with persistent sector leadership (2020 recovery, 2021, 2023-2025 AI); weak when leadership rotates every few weeks."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "sector_relative_strength_rank_now_and_lagged", "definition": "sector ETF return over rs_window sessions minus SPY return, ranked among sectors, evaluated at the latest bar and again persist_lag sessions earlier; a sector qualifies only if in top_k at both times", "mechanism_link": "leadership that has lasted indicates established allocator flow rather than a transient spike"},
+    {"name": "new_high_on_volume", "definition": "member closes above its prior high_window-session closing high with volume at least vol_mult times the prior vol_window average", "mechanism_link": "shows the flow has reached this second-line member and supply was absorbed"},
+    {"name": "member_vs_sector_return", "definition": "member return minus sector ETF return over rs_window", "mechanism_link": "ranks candidates by how strongly the flow is concentrating in them when slots are scarce"},
+    {"name": "recent_low_and_sigma", "definition": "low of the last vol_window sessions; population stdev of daily returns over sigma_window", "mechanism_link": "the consolidation low is where the buyer is absorbed if flow fails; sigma bounds the stop so normal noise does not trigger it"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after the signal day.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 2, "max_hold_sessions": 60, "manage": false},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.01, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark the sector's relative strength is measured against, and the strategy's own hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: long enough that sector leadership is a flow trend, short enough to track rotation"},
+      "high_window": {"value": 60, "justification": "same quarter horizon: a new quarterly high means prior holders' supply is cleared"},
+      "vol_window": {"value": 20, "justification": "one month: the normal-demand volume reference and the consolidation-low lookback for the stop"},
+      "vol_mult": {"value": 1.5, "justification": "volume 50% above normal as evidence of new buyers rather than drift"},
+      "sigma_window": {"value": 20, "justification": "same as baseline S1a sigma window"},
+      "stop_lo_sigma": {"value": 2, "justification": "2 sigma gives breakout retests room; unchanged from v2"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged from v2; caps risk per trade"}
+    },
+    "free_params": {
+      "top_k": {"grid": [3, 4], "justification": "number of leading sectors admitted; v2's best region, narrowed from [2,3,4] because requiring persistence already tightens the set"},
+      "persist_lag": {"grid": [20, 40], "justification": "how long leadership must have existed: one month versus two months, about one third and two thirds of the rs_window; allocator scaling takes weeks"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

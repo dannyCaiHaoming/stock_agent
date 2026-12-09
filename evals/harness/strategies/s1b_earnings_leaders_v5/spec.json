@@ -1,0 +1,46 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s1b_earnings_leaders",
+  "version": 5,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive earnings reaction versus the sector ETF signals an upward expectation revision; analysts and institutions update models and positions over several sessions. When the issuer sits in a sector that is currently leading SPY, allocators already overweight the theme and have a funded bid for confirmed earners, so the repricing is bigger and lasts longer than in a lagging sector. The bigger the first-day excess reaction, the bigger the revision that slower holders still have to chase.",
+    "economic_rationale": "Same as s1b v4 with ONE change: max_hold_sessions 60 -> 120, and reaction_threshold fixed at 12% (the value v4 used in all six years and the better of its two shadow books). v4 has median R -0.35 but average win 2.3R and best trade 12R: the P&L comes from a minority of drifters that keep repricing as estimate revisions and institutional accumulation spread over two quarters, and a 60-session cap truncates them. Raising the cap lets winners run until the reaction-day-low based stop or the cap exits them, and should cut turnover (4-7x) so costs bite less. Risk: longer holds in a fixed-stop book raise exposure to the 2021-style sector rotation, and exposure to gap tails (worst trade -7R) is unchanged.",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "Mean R does not exceed v4's 0.45R, or average hold does not rise above 41 sessions: winners are not drifting beyond 60 sessions.",
+      "Turnover stays above 5x in the lower-exposure years or annual excess versus SPY stays negative in at least 3 of 6 years.",
+      "Share of trades below -2R exceeds 5% or worst loss exceeds 7% of equity.",
+      "Same-day selection gain (D3) falls below v4's 0.28R: longer holds dilute the event edge into plain sector beta."
+    ],
+    "expected_regime": "Sustained sector leadership across quarters; weak when leadership rotates within a few weeks (2021)."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": false},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.01, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "v4's selected value in all six years: larger excess reaction means larger revision; fixed so only the hold cap changes"}
+    },
+    "free_params": {}
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

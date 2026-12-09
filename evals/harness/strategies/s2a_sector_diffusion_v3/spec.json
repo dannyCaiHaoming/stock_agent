@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s2a_sector_diffusion",
+  "version": 3,
+  "family": "sector_diffusion",
+  "mechanism_hypothesis": {
+    "mechanism": "When funds rotate into a theme, buying reaches the leaders first and the second-line members over weeks, because mandates, position limits and liquidity make allocators scale in gradually. Within the sectors that lead SPY, a member closing at a new multi-month high on abnormal volume shows the flow has reached it; the remaining reallocation keeps bidding it up. The same flow also defines the exit: the position is justified only while the sector stays among the leaders, so it is held while the theme leads and sold when the sector falls out of the leading group.",
+    "economic_rationale": "Institutional reallocation is capacity-limited and slow, and sector-level flow is only observable through price and volume, so the advantage is not arbitraged away within a few sessions. v2 had mean R 0.28 with payoff 1.87 but lost to SPY in the strong-trend years (2020, 2023, 2024) where theme leaders ran for many months; a flat 60-session cap forces selling a still-led position and re-entering later at higher prices (or not at all). Flow-driven themes last until rotation, so the holding period should be tied to the sector leaving the leaders rather than to the calendar. v3 changes only the exit: cap raised to 120 sessions as a backstop and a manage exit when the sector has more than exit_k sectors ahead of it.",
+    "mechanism_class": "sector_leadership_diffusion",
+    "falsifiers": [
+      "Average holding period rises but average R falls below v2's 0.28: the extra holding after the 60-session mark adds no edge (flow had already been priced).",
+      "More than half of manage exits occur at a loss greater than 1R: the sector rank drops too late to protect gains, so rank is not a usable flow signal.",
+      "Annual excess versus SPY stays negative in 2020, 2023 and 2024 even with longer holds: the lag is in entry timing, not holding.",
+      "Average R in the 2026-07 to 2026-11 window and in forward trading is negative."
+    ],
+    "expected_regime": "Persistent sector leadership (2020 recovery, 2021, 2023-2025 AI); weak when leadership rotates every few weeks."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors; top_k admitted at entry, more than exit_k ahead triggers exit", "mechanism_link": "identifies where allocator flow is currently going and when it has left"},
+    {"name": "new_high_on_volume", "definition": "member closes above its prior high_window-session closing high with volume at least vol_mult times the prior vol_window average", "mechanism_link": "shows the flow has reached this second-line member and supply was absorbed"},
+    {"name": "member_vs_sector_return", "definition": "member return minus sector ETF return over rs_window", "mechanism_link": "ranks candidates by how strongly the flow is concentrating in them when slots are scarce"},
+    {"name": "recent_low_and_sigma", "definition": "low of the last vol_window sessions; population stdev of daily returns over vol_window (same 20-session window, numerically identical to v2)", "mechanism_link": "the consolidation low is where the buyer is absorbed if flow fails; sigma bounds the stop so normal noise does not trigger it"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after the signal day.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 2, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.01, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark the sector's relative strength is measured against, and the strategy's own hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: long enough that sector leadership is a flow trend, short enough to track rotation"},
+      "high_window": {"value": 60, "justification": "same quarter horizon: a new quarterly high means prior holders' supply is cleared"},
+      "vol_window": {"value": 20, "justification": "one month: the normal-demand volume reference and the consolidation-low lookback for the stop"},
+      "vol_mult": {"value": 1.5, "justification": "volume 50% above normal as evidence of new buyers rather than drift"},
+      "stop_lo_sigma": {"value": 2, "justification": "baseline 1 sigma stopped out 52% of trades; 2 sigma gives breakout retests room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged from baseline; caps risk per trade"},
+      "exit_k": {"value": 6, "justification": "exit only when six or more sectors outrank the held one, i.e. it has dropped to the lagging half; a wide hysteresis versus the entry top_k (2-4) so ordinary rank jitter between leaders does not cause exits"}
+    },
+    "free_params": {
+      "top_k": {"grid": [2, 3, 4], "justification": "number of leading sectors admitted; same grid as v2 so the only change versus T0005 is the exit"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

@@ -1,0 +1,47 @@
+{
+  "spec_version": "strategy_spec/v1",
+  "strategy_id": "s1b_earnings_leaders",
+  "version": 1,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive earnings reaction versus the sector ETF signals an upward expectation revision; analysts and institutions update models and positions over several sessions. When the issuer sits in a sector that is currently leading SPY, allocators are already overweighting the theme and have a funded, ready bid for confirmed earners, so the repricing is bigger and lasts longer than for the same reaction in a lagging sector, where the revision is offset by outflows.",
+    "economic_rationale": "Expectation revision is slow and capacity-limited (S1a: positive per-trade R 0.34, payoff 2.6). Sector flow is observable only through price, and funds adding to a theme prefer names with fresh fundamental confirmation. The sector filter targets the conditions where the bid is strongest; the stop on the reaction-day low (floored at 2 sigma, since the 1 sigma floor of S1a produced 13.5% of trades below -2R and 52% whipsaw) exits when the market rejects the revision. Risk per trade 0.01 as in T0005 so the capital is deployed (S1a averaged 35-55% gross).",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "Entries in leading sectors do not beat same-day random entries with the same stop geometry (the sector filter adds nothing over S1a's 0.19R).",
+      "Average R of leading-sector earnings entries is no higher than the unfiltered S1a average R of 0.34, i.e. the filter removes good trades rather than bad ones.",
+      "Average R in the 2026-07 to 2026-11 window and in forward trading is negative.",
+      "Annual excess return versus SPY stays negative in at least 4 of 6 years with gross exposure above 50%."
+    ],
+    "expected_regime": "Markets with persistent sector leadership and earnings seasons; weak when leadership rotates quickly."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 2, "max_hold_sessions": 60, "manage": false},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.01, "max_positions": 8, "max_per_sector": 3,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter, as in S2a: sector leadership as a flow trend"},
+      "reaction_threshold": {"value": 0.05, "justification": "unchanged S1a cut: excess reaction vs sector of at least +5%"},
+      "sigma_window": {"value": 20, "justification": "unchanged from S1a: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "S1a's 1 sigma floor gave 13.5% of trades beyond -2R; 2 sigma as in S2a gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"}
+    },
+    "free_params": {
+      "top_k": {"grid": [3, 5, 7], "justification": "how many of 11 sectors count as leading; 3 is the concentrated case, 7 is a mild exclusion of laggards"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}
