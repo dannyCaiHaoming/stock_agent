@@ -56,6 +56,7 @@
 | 前瞻记录 | [evals/forward/](evals/forward/)（节点清单 `node-watch/`） |
 | 数据源准入与已知缺口 | [docs/data/](docs/data/) |
 | 多模型协作开发流程（主控、研究员、审计员分工，审计轮次与暂停条件） | [docs/workflow/multi-model-dev.md](docs/workflow/multi-model-dev.md) |
+| Harness v2 加固（实现 2.1：隔离、信任链、受理磁带、降级守卫） | [fucxxx-codex-spec/designs/harness-v2-hardening.md](fucxxx-codex-spec/designs/harness-v2-hardening.md) |
 
 ## 安装
 

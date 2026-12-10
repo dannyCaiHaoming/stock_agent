@@ -195,6 +195,7 @@ flowchart LR
 | v2-2 [三条机制线](designs/harness-v2-sleeves.md) | Sleeve A（财报领涨 + 不对称赢家保护）、B（非财报主题／板块扩散）、C（独立对冲模块 + 配对消融），每条 N ≤ 15 | v2-1 冻结 | 研究轮次收口，**无候选**（16 个试验、摘要 26／45；不密封、盲测未动用；[证据](evidence/harness-v2-mvp2-acceptance.md)） |
 | v2-3 [LLM 持仓事件影子](designs/harness-v2-llm-events.md) | 影子账 `REDUCE`／`EXIT`／`PROTECT_WINNER`，两步法、隔离、迟到作废 | v2-2 的候选 | 工程完成（[证据](evidence/harness-v2-mvp3-acceptance.md)）；研究账待候选 |
 | v2-4 [多 Sleeve 每日清单](designs/harness-v2-daily.md) | 正式清单（动作、JSON、`content_sha256`）只含当前有效的 v2 晋级策略；前瞻研究候选（含 LLM 影子轨与规则轨的差异）只在独立的研究观察附录（自带哈希，逐行标注“研究观察，非正式指令”，不进正式 JSON）；验收含“只有研究候选且有影子差异 → 正式动作为空、附录照常列出差异”；自动降级 | v2-1–v2-3 | 工程完成（[证据](evidence/harness-v2-mvp4-acceptance.md)），实现审计中 |
+| v2 加固 [实现 2.1](designs/harness-v2-hardening.md) | 修正 astra 设计复核与 Claude 实现复核的全部 Blocker：Researcher 白名单、C 消融截断与 C 线强制、严格锚定与 `verify` 字节绑定、实现版本链；每日层受理磁带、账本链与规则 S、正式 JSON 投影 | v2-1～v2-4 | **已完成**：合审 astra BLOCK → Gemini REVISE（无泄漏类）→ 极速核对 APPROVE；2026-12-10T14:28:47Z 冻结 `impl-v2.1`，`verify` 通过（[证据](evidence/harness-v2-hardening-acceptance.md)） |
 
 ### 10.3 v2 新增不变条件
 

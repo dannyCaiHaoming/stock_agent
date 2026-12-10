@@ -3,6 +3,7 @@
 总设计依据：[design.md](../design.md) §10；底座 [harness-v2-core.md](harness-v2-core.md)（引擎 v2、门槛 v2、盲测 v2，冻结后只用不改）；诊断 [evidence/harness-v2-mvp0-diag.md](../evidence/harness-v2-mvp0-diag.md)。
 设计：第 2 版（Gemini 第 1 轮 REVISE 4 个 Blocker 全部采纳，§7；Codex 额度用尽，按协议由 Gemini 4 Neon 审计）；实现：未开始；验收：未开始
 更新时间：2026-12-10（JST）
+加固：[harness-v2-hardening.md](harness-v2-hardening.md)（实现 2.1）H2 消融物理截断、H3 由登记命令强制 §3.3 的 C 启动条件与额度 6、`ablation_pass`／`select_candidates`／`research_candidates` 是 §3.3 与 §5 的唯一实现；v2-2 证据 §6 记录 C 线偏差与 B 线会话读到报告年。
 
 ## 1. 当前核心目标
 

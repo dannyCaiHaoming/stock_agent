@@ -27,11 +27,13 @@
 
 - **调用**（Codex）：把提示词用 Write 工具写到 `.local/runs/astra-<主题>-r<N>/prompt.md`，再运行
   `codex exec -m gpt-6.2-astra -s read-only -c model_reasoning_effort=high --skip-git-repo-check -o .local/runs/astra-<主题>-r<N>/astra-audit.md - < .local/runs/astra-<主题>-r<N>/prompt.md`。
-  额度用尽（`usage limit`）时改用 Gemini，报告写 `.local/runs/gemini-<主题>-r<N>/audit.md`；完成会唤醒主会话，不轮询。
+  额度用尽（`usage limit`，包括运行中途用尽、报告为空）时改用 Gemini，报告写 `.local/runs/gemini-<主题>-r<N>/audit.md`；Gemini 也不可用时改用 Opus 独立子会话（新上下文，不带主会话历史）。顺序是 astra → Gemini neon → Opus，不轮流；完成会唤醒主会话，不轮询。
+- **冻结绑定送审字节**（Harness v2 实现 2.1 起）：每轮送审时写一份文件映射 `audited-version-*.json`（全部改动文件 + 全部将被冻结的文件 → SHA-256），放在报告同目录，提示词写明它的 SHA-256，并要求审计员核对后在报告第二行写 `audited_version_sha256: <摘要>`。`freeze-impl --audited-version` 要求报告含这个摘要、冻结文件与映射逐字节一致、且当前零晋级。审计之后改了任何冻结文件，就要重新送审。
 - **提示词要点**：只读边界（只允许创建报告文件）；要读的设计、代码、测试与上一轮报告；本轮改了什么（逐条对应上一轮 Blocker）；送审版本摘要（文件哈希映射 `audited-version-rN.json` 及其摘要）；要回答的问题；报告格式。
 - **报告格式**：`Blocker`（问题、`文件:行` 证据、可复现反例、确切修法）与 `Advisory`；单独一行 `结论：APPROVE|REVISE|BLOCK`（冻结命令按这一行判定）。
 - **Blocker 的定义**：会破坏防泄漏隔离、信任链、正式动作或降级的正确性、或已写明的不变条件。其余一律 Advisory。
-- **轮次规则**：每个设计、每个实现至多 2 轮。第 2 轮后只剩不触及防泄漏底线的边角 Blocker 时，主控修正并加回归测试后直接推进，不开第 3 轮（证据里写明）；需要冻结而结论不是 `APPROVE` 时，做一次范围极小的“极速核对”。
+- **轮次规则**：每个设计、每个实现至多 2 轮。第 2 轮后只剩不触及防泄漏底线的边角 Blocker 时，主控修正并加回归测试后直接推进，不开第 3 轮（证据里写明）；需要冻结而结论不是 `APPROVE` 时，做一次范围极小的“极速核对”（只核上一轮的未关闭项与其修正；若再发现非泄漏的小问题，修正后对这一项再做一次确认，例：v2 加固的极速核对 REVISE 1 项 → 确认 APPROVE）。
+- **修正也会引入缺陷**：上一轮的修法要作为下一轮的重点送审（例：v2 加固第 1 轮“按单一参考日重缩放价格”的修法，在拆股日会把价格永久折半，第 2 轮被抓到后撤销）。
 - **处理**：Blocker 全部修正并加测试；测试必须先在旧代码上失败（变异检查：撤销修正 → 测试失败 → 恢复 → 通过）。Advisory 能顺手做的都做，不做的写理由。审计记录写进子设计 §审计记录 与证据的审计链表。
 
 ## 4. 暂停找用户的三种情况

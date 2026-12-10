@@ -2,6 +2,7 @@
 
 设计：第 2 版（Gemini 第 1 轮 REVISE → 第 2 轮 APPROVE，§4）；实现：引擎、事件检测、决策与四组真实样例已完成，日周期与研究账待 v2-2 候选；验收：进行中
 更新时间：2026-12-10（JST）
+加固：[harness-v2-hardening.md](harness-v2-hardening.md)（实现 2.1）D9 改写 `ESTIMATE_DOWN`（已实现，基线由动作账恢复）、负面来源缺失时不调用、开仓否决包与 GDELT 时间；D4 的抓取失败就绪规则同样适用于研究账与影子轨。
 
 总设计依据：[design.md](../design.md) §10；v1 竞技场 [harness-llm.md](harness-llm.md)（第 2.1 版，研究账 T0020 冻结，代码与其摘要绑定，**不改**）；底座 [harness-v2-core.md](harness-v2-core.md)。
 
@@ -78,4 +79,4 @@
 - 时间字符串必须带时刻与显式时区（裸日期、无时区一律无效：动作记 `ACTION_INCOMPLETE`，申报与新闻不触发、不进事实区；`test_bare_dates_and_naive_times_are_void`）；
 - `arena_v2` 的数据就绪检查覆盖 v2 交易菜单 24 只 ETF + BIL；申报抓取出错时，开盘前允许同夜重跑；过开盘后对 d−1 未记录的持仓只运行确定性检测（不调用模型），有触发或数据不可得者记 `MISSED`；
 - `WINNER_AT_RISK` 时同日的 2.02／7.01 或一致预期上修照样放进事实区（让模型看得到正面事实）；`ESTIMATE_DOWN` 的基线限同一财年，跨财年滚动到新财年首个快照，基线状态由 `actions.jsonl` 确定性推出；
-- `book.json` 的 `kind = promoted` 建账与每日核对都要求注册表当前状态为 `promotion`；前瞻参数取报告续跑选参表的 2026 组合（只由 ≤ 2025-12-31 数据选出），组合序号与参数字典一并固化。
+- `book.json` 的 `kind = promoted` 建账与每日核对都要求注册表当前状态为 `promotion`；前瞻参数取报告续跑选参表的 2026 组合（只由 ≤ 2025-12-31 数据选出），组合序号与参数字典一并固化。**更正（12-10，astra 复核 Advisory）**：这一句只适用于研究账（`kind = research`）；晋级账 `official-<T>/book.json` 由每日清单独占创建，参数取**密封开发选参表的最新年**（v2-4 子设计 §2.2），其影子轨沿用同一参数。

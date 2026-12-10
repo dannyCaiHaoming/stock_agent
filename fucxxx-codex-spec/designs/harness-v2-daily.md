@@ -1,6 +1,7 @@
 # Harness v2 多 Sleeve 每日清单（MVP v2-4）子设计
 
 版本：第 2.1 版（2026-12-10；第 1 轮 3 个 Blocker、第 2 轮 3 个非泄漏 Blocker 全部采纳，见 §5；按协议不再开第 3 轮，修正随实现加回归测试）。上游：总设计 [design.md](../design.md) §10；[harness-v2-core.md](harness-v2-core.md)（门槛 v2、三层状态、`demote`、B7 观察区裁决）；[harness-v2-llm-events.md](harness-v2-llm-events.md)（研究账 v2、影子轨）；v1 [harness-daily.md](harness-daily.md)（本文没有改动的部分一律沿用它）。
+加固：[harness-v2-hardening.md](harness-v2-hardening.md)（实现 2.1）D1–D8 覆盖本文的 §2.1 可信截面（字节绑定）、§2.2 官方账（受理磁带、账本代码摘要）、§2.3 正式 JSON（`bindings_basis`、回执）、§2.4 对冲分项与独立核对、§2.5 规则 S（可解析记录、异常与排除路径）。注：冻结实现把 A2、B2 一次密封并拒绝重复试验，§2.1 的“同一试验多次晋级”在合法 v2 流程中不可达，代码保留防御。
 
 ## 1. 当前核心目标
 

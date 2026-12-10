@@ -12,7 +12,8 @@
   - v2-2：**研究轮次收口，无候选**（[证据](evidence/harness-v2-mvp2-acceptance.md)）：5 轮 16 个试验（摘要 A 9、B 14、C 3，共 26／45），无 `arena_candidate`／`dev_qualified`，不密封、盲测未动用；剩余预算保留。最接近的 T0006（A）D3 p 0.00337（门槛 ≈ 0.00333），A 线一直卡 D7。流程发现：`manage` 需规格 `exit_and_stop_geometry.manage = true`，已写入 Skill。
   - v2-3：工程完成（[证据](evidence/harness-v2-mvp3-acceptance.md)）；无候选所以无研究账。
   - v2-4：工程完成（[证据](evidence/harness-v2-mvp4-acceptance.md)）；实现审计两轮（第 2 轮 2 个非泄漏 Blocker 按协议修正并加回归测试）；真实运行 12-09 零晋级、正式清单为空。
-  - 全量测试 1,423 个，0 失败（1 个条件跳过）。
+  - **v2 加固（实现 2.1）：已完成并冻结**（用户 12-10 决定在 v2 内修完 astra 设计复核 BLOCK 与 Claude 实现复核 REVISE 的全部 Blocker；设计 [designs/harness-v2-hardening.md](designs/harness-v2-hardening.md)、证据 [evidence/harness-v2-hardening-acceptance.md](evidence/harness-v2-hardening-acceptance.md)）。门槛与规则快照不改；冻结层作为同一门槛下的 `impl-v2.1`（`impl-v2` 清单保留为历史，`supersedes` 记录）。审计链：合审第 1 轮 astra BLOCK（12）→ 第 2 轮 Gemini 4 Neon REVISE（4，无泄漏类；astra 额度用尽）→ 极速核对 REVISE（1）→ 确认 APPROVE；2026-12-10T14:28:47Z `freeze-impl`（绑定送审映射 `33a658bc…`），`verify` 全部通过；真实每日清单零晋级、正式清单为空。**之后的约束**：旧实现上的 16 个试验评估不能直接封批（须在新实现上重评，同一摘要不占预算）；晋级之后账本代码（含 `product/daily_v2/{official,binding,run,env}.py`、`product/arena_v2/{accounts,engine,regime,tape}.py` 等）任何改动都会停发、3 个交易日后降级，只有两份 `actions.py` 可事后修；官方账磁带在 `.local/harness/panels/official-v2/<T>/`，需本机备份。
+  - 全量测试 1,491 个，0 失败（1 个条件跳过）。
 - **审计通道**：一律先用 Codex `gpt-6.2-astra`（high），额度不够才用 Gemini `gemini-4-neon`（high）（用户 2026-12-10 重申）。12-10 04:40–约 10:30 JST astra 额度用尽期间的审计由 Gemini 完成；10:35 JST 实测 astra 已恢复，之后的审计回到 astra。
 - **v1 运行约束**：盲测池已移交 v2；**不得再运行 v1 的 `scripts/harness.py seal`／`gate`**（v2 用移交记录检测，出现即判 `HOLDOUT_REUSED`）。v1 研究账 research-T0020 照常（首个前瞻日美东 12-10，约 12-11 08:00 JST 后运行 `scripts/harness-arena.py daily`）。
 - **环境**：2026-12-10 05:00 JST 起 Yahoo、SEC 连接已恢复（此前 SSL 中断期间靠本机缓存）。
@@ -30,10 +31,11 @@
 ## 待处理
 - 等待用户决定（Harness v2 收口，2026-12-10）：
   1. **commit**：2026-12-10 用户同意“commit v2”，已在 `main` 分四组提交——4a43f8d（实现第 2 版、门槛 v2 与冻结清单）、68bfbb1（竞技场 v2、每日清单 v2、Skill）、1c310bf（v2 注册表与 16 个试验）、bf98a0e（设计、证据与 `docs/workflow/multi-model-dev.md`）。`.handoff/` 不入库；盲测私有目录、密钥与锚点留在 `.local/`。
-  2. **push**：未 push，另需用户同意。
+  2. **push**：2026-12-10 用户同意“先 commit & push”，v2 全部提交（4a43f8d～4a28359）与加固提交已推送到 `origin/main`。
+  2a. **v2 加固（实现 2.1）已提交**：三组提交（冻结层与清单、每日与竞技场层、文档与证据），同日推送。
   3. **每日定时运行**（美东收盘两小时后，约 JST 08:00 之后）：`.venv/bin/python -I scripts/harness-arena.py daily`（v1 研究账 T0020）→ `.venv/bin/python -I scripts/harness-arena-v2.py daily`（v2 研究账与晋级账影子轨；目前没有账本，空跑）→ `.venv/bin/python -I scripts/harness-daily.py run`（v2 清单；目前零晋级，清单为空）。是否建立 T3 定时任务由用户决定。
   4. **v1 停用说明**：盲测池已移交 v2，`scripts/harness.py seal`／`gate` 不再运行（运行即让 v2 判 `HOLDOUT_REUSED`）；`run-v1` 清单保留可复现。
-  5. **v2-2 后续**：剩余预算 A 6、B 1、C 12。三条线的 Researcher 都建议不再在已检验的层面花额度；是否以新的机制假设继续（例如 A 线那笔 −7.06R 的逐笔跳空归因、A 线牛市年的结构性低敞口），由用户定。
+  5. **v2-2 后续**：剩余预算 A 6、B 1、C 3（C 操作上限 6；先前写的 12 有误）。C 线 3 个试验偏离预注册启动条件，B 线第 1 轮会话读过含报告年诊断的规则快照（v2-2 证据 §6）。三条线的 Researcher 都建议不再在已检验的层面花额度；是否以新的机制假设继续（例如 A 线那笔 −7.06R 的逐笔跳空归因、A 线牛市年的结构性低敞口），由用户定。
   6. 竞技场账本位置：`evals/harness/arena/`、`arena-v2/`（沿用前瞻账本放 `evals/` 的先例）是否接受。
 - 等待用户决定（前一路线）：
   - ④ 财报前减半（按登记没采用；大亏比例 6.6% → 0.9%，代价约每笔少 0.2R）；

@@ -3,6 +3,7 @@
 总设计依据：[design.md](../design.md) §10（Harness v2）；v1 冻结底座 [harness-core.md](harness-core.md)（规则与实现 v1 全部保留只读）；诊断输入 [evidence/harness-v2-mvp0-diag.md](../evidence/harness-v2-mvp0-diag.md)。
 设计：第 2.1 版（第 1 轮 7 个 Blocker → 第 2 版；第 2 轮 5 个新 Blocker 全部按 astra 给出的修法采纳 → 第 2.1 版，§7）；实现：完成待实现审计；验收：进行中
 更新时间：2026-12-10（JST）
+加固：[harness-v2-hardening.md](harness-v2-hardening.md) 定义同一门槛 v2 下的实现版本 `impl-v2.1`（H1 Researcher 白名单与 `show`、H2 消融截断、H3 C 线强制与候选选择、H4 严格锚定与 `verify` 字节绑定、H5 实现版本链）；门槛、规则快照与 `rules-v2` 不变。
 
 ## 1. 当前核心目标
 
