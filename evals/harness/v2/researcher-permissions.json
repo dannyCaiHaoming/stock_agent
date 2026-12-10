@@ -1,5 +1,5 @@
 {
- "comment": "Researcher v2 session permissions (design: fucxxx-codex-spec/designs/harness-v2-core.md section 3.10). Used only by scripts/harness-researcher-v2.sh. Codex is not allowed as Researcher host.",
+ "comment": "Researcher v2 session permissions (design: fucxxx-codex-spec/designs/harness-v2-core.md section 3.10; read whitelist since impl-v2.1, harness-v2-hardening.md H1). Used only by scripts/harness-researcher-v2.sh. Codex is not allowed as Researcher host.",
  "settings": {
   "autoMemoryEnabled": false,
   "claudeMdExcludes": [
@@ -10,7 +10,9 @@
  },
  "allow": [
   "Skill",
-  "Read(./evals/harness/**)",
+  "Read(./evals/harness/strategies-v2/**)",
+  "Read(./evals/harness/strategies/**)",
+  "Read(./evals/harness/gate-v2.json)",
   "Read(./product/harness_v2/api.py)",
   "Read(./product/harness/api.py)",
   "Read(./product/skills/strategy-researcher-v2/**)",
@@ -104,6 +106,12 @@
   "Read(./evals/harness/arena-v2/**)",
   "Read(./product/.private/**)",
   "Edit(./evals/harness/arena-v2/**)",
-  "Write(./evals/harness/arena-v2/**)"
+  "Write(./evals/harness/arena-v2/**)",
+  "Read(./evals/harness/rules/**)",
+  "Read(./evals/harness/audits/**)",
+  "Read(./evals/harness/manifests/**)",
+  "Read(./evals/harness/universes/**)",
+  "Read(./evals/harness/v2/**)",
+  "Read(./evals/harness/gate-v1.json)"
  ]
 }

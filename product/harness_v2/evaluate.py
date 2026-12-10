@@ -356,22 +356,26 @@ def evaluate(spec: Mapping[str, Any], source: str, panel: Panel, cfg: Mapping[st
            "requests": main.requests, "issuers": sorted({t["ticker"] for t in stock_trades}),
            "state_coverage": coverage_of_states(states_cut, pcut, first, cut), "sent_states": main.sent_states}
     if report and cfg.get("report_years"):
-        sel_years = [int(y) for y in cfg["report_years"]]
-        full_table = dict(table)
-        for y in sel_years:
-            if str(y) not in full_table:
-                full_table[str(y)] = he.choose_combo(shadow, pcut, cfg, y)
-        states_full = states_for(panel, snap)
-        full = run_account(panel, spec, source, cfg, params_by_version=params,
-                           schedule=he.schedule_from_table(panel, full_table), start=first, end=panel.T - 1,
-                           decider_factory=decider_factory, states=states_full, mode=mode)
-        ftr = trades_of(full, panel, panel.T - 1, first)
-        fm = he.account_metrics(full, panel, cfg, years + sel_years, ftr)
-        rep_first = he.first_index_of_year(panel, min(sel_years))
-        out["report"] = {"params_table": full_table, "per_year": {str(y): fm["per_year"].get(str(y)) for y in sel_years},
-                         "end": panel.calendar[-1], "hedge_invariant": bool(full.hedge_invariant_broken),
-                         "state_coverage": coverage_of_states(states_full, panel, rep_first, panel.T - 1)}
-        out["report_trades"] = [t for t in ftr if t["entry"][:4] in {str(y) for y in sel_years}]
+        try:                         # the report years never reach the Researcher, not even as an error
+            sel_years = [int(y) for y in cfg["report_years"]]
+            full_table = dict(table)
+            for y in sel_years:
+                if str(y) not in full_table:
+                    full_table[str(y)] = he.choose_combo(shadow, pcut, cfg, y)
+            states_full = states_for(panel, snap)
+            full = run_account(panel, spec, source, cfg, params_by_version=params,
+                               schedule=he.schedule_from_table(panel, full_table), start=first, end=panel.T - 1,
+                               decider_factory=decider_factory, states=states_full, mode=mode)
+            ftr = trades_of(full, panel, panel.T - 1, first)
+            fm = he.account_metrics(full, panel, cfg, years + sel_years, ftr)
+            rep_first = he.first_index_of_year(panel, min(sel_years))
+            out["report"] = {"params_table": full_table, "per_year": {str(y): fm["per_year"].get(str(y)) for y in sel_years},
+                             "end": panel.calendar[-1], "hedge_invariant": bool(full.hedge_invariant_broken),
+                             "state_coverage": coverage_of_states(states_full, panel, rep_first, panel.T - 1)}
+            out["report_trades"] = [t for t in ftr if t["entry"][:4] in {str(y) for y in sel_years}]
+        except Exception:                                  # noqa: BLE001 (astra hardening r1 #1)
+            out["report"] = {"error": "REPORT_RUN_FAILED"}
+            out["report_trades"] = []
     return out
 
 
@@ -382,14 +386,9 @@ def _trade_key(t: Mapping[str, Any]) -> tuple:
             round(float(t["exit_px"]), 9), t["status"])
 
 
-def shadow_ablation(spec_c: Mapping[str, Any], source_c: str, spec_base: Mapping[str, Any], source_base: str,
-                    panel: Panel, cfg: Mapping[str, Any], *, table: Mapping[str, int], decider_factory: Callable,
-                    snap: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Base account (base trial) and the same base with C's hedge legs in a sub-ledger, on one params table, from the
-    first account session to the panel end. The base trades of the two runs must be identical, else confounded.
-    Every summary uses the gate years only; the report years are listed apart (report_per_year)."""
-    gate_years = [int(y) for y in cfg["gate_years"]]
-    report_years = [int(y) for y in cfg.get("report_years", [])]
+def _ablation_pair(panel: Panel, spec_c: Mapping[str, Any], source_c: str, spec_base: Mapping[str, Any],
+                   source_base: str, cfg: Mapping[str, Any], table: Mapping[str, int], decider_factory: Callable,
+                   snap: Mapping[str, Any] | None) -> tuple[Engine2, ShadowHedgeEngine, int]:
     states = states_for(panel, snap)
     first = he.first_index_of_year(panel, int(cfg["account_start_year"]))
     sched = he.schedule_from_table(panel, table)
@@ -399,12 +398,12 @@ def shadow_ablation(spec_c: Mapping[str, Any], source_c: str, spec_base: Mapping
                        end=panel.T - 1, decider_factory=decider_factory, states=states)
     shadow = run_account(panel, spec_c, source_c, cfg, params_by_version=pc, schedule=sched, start=first,
                          end=panel.T - 1, decider_factory=decider_factory, states=states, engine_cls=ShadowHedgeEngine)
-    last_gate = f"{max(gate_years)}-12-31"
-    tr_b, tr_s = trades_of(base, panel, panel.T - 1, first), trades_of(shadow, panel, panel.T - 1, first)
-    tb = [_trade_key(t) for t in tr_b if t["entry"] <= last_gate]
-    ts = [_trade_key(t) for t in tr_s if t["entry"] <= last_gate]
-    confounded = tb != ts
-    report_confounded = [_trade_key(t) for t in tr_b] != [_trade_key(t) for t in tr_s]
+    return base, shadow, first
+
+
+def _ablation_years(base: Engine2, shadow: ShadowHedgeEngine, panel: Panel, cfg: Mapping[str, Any],
+                    years: list[int]) -> dict[str, dict[str, Any]]:
+    gate_years = [int(y) for y in cfg["gate_years"]]
     init = float(cfg["initial_equity"])
     base_eq = {r["date"]: r["equity"] for r in base.daily}
     over_eq = {r["date"]: r["base_equity"] + r["shadow_equity"] for r in shadow.shadow_daily}
@@ -425,8 +424,30 @@ def shadow_ablation(spec_c: Mapping[str, Any], source_c: str, spec_base: Mapping
                 "spy": he.period_return(spy, start, end),
                 "dd_base": stats.max_drawdown([sv_b] + [base_eq[d] for d in days]),
                 "dd_overlay": stats.max_drawdown([sv_o] + [over_eq[d] for d in days])}
-    per_year = {str(y): r for y in gate_years if (r := year_row(y)) is not None}
-    report_per_year = {str(y): r for y in report_years if (r := year_row(y)) is not None}
+    return {str(y): r for y in years if (r := year_row(y)) is not None}
+
+
+def shadow_ablation(spec_c: Mapping[str, Any], source_c: str, spec_base: Mapping[str, Any], source_base: str,
+                    panel: Panel, cfg: Mapping[str, Any], *, table: Mapping[str, int], decider_factory: Callable,
+                    snap: Mapping[str, Any] | None, report_table: Mapping[str, int] | None = None) -> dict[str, Any]:
+    """Base account (base trial) and the same base with C's hedge legs in a sub-ledger, on one params table. The
+    development part runs on the panel physically cut at the last gate day (design harness-v2-hardening.md H2), so no
+    report-year bar can change its status or any of its numbers; the base trades of the two runs must be identical,
+    else confounded. The report years run again on the full panel and sit apart under `report`."""
+    gate_years = [int(y) for y in cfg["gate_years"]]
+    report_years = [int(y) for y in cfg.get("report_years", [])]
+    cut = he.last_index_on_or_before(panel, cfg["gate_cut"])
+    dev = panel.truncated(cut) if cut < panel.T - 1 else panel
+    base, shadow, first = _ablation_pair(dev, spec_c, source_c, spec_base, source_base, cfg, table, decider_factory,
+                                         snap)
+    last_gate = f"{max(gate_years)}-12-31"
+    tb = [_trade_key(t) for t in trades_of(base, dev, dev.T - 1, first)]
+    ts = [_trade_key(t) for t in trades_of(shadow, dev, dev.T - 1, first)]
+    confounded = tb != ts
+    init = float(cfg["initial_equity"])
+    base_eq = {r["date"]: r["equity"] for r in base.daily}
+    over_eq = {r["date"]: r["base_equity"] + r["shadow_equity"] for r in shadow.shadow_daily}
+    per_year = _ablation_years(base, shadow, dev, cfg, gate_years)
     bear = [y for y, r in per_year.items() if r["spy"] is not None and r["spy"] < 0]
     other = [y for y in per_year if y not in bear]
 
@@ -444,17 +465,27 @@ def shadow_ablation(spec_c: Mapping[str, Any], source_c: str, spec_base: Mapping
         status = "ABLATION_UNDECIDABLE"
     else:
         status = "ok"
-    return {"confounded": confounded, "status": status, "base_trades": len(tb),
-            "hedge_invariant": "hedge_invariant" in gate_flags, "capacity": "capacity" in gate_flags,
-            "cut_days_gate": len({d for d, _ in shadow.cut_days if d <= last_gate}),
-            "report_flags": sorted({f for d, f in shadow.flag_days if d > last_gate}),
-            "report_confounded": report_confounded,
-            "hedge_days_share": sum(1 for r in gate_rows if r["hedge_net"] != 0.0) / max(1, len(gate_rows)),
-            "hedge_costs_gate": shadow.shadow_costs_by_year_until(max(gate_years)),
-            "hedge_borrow_gate": shadow.shadow_borrow_by_year_until(max(gate_years)),
-            "hedge_residual_marks": shadow.hedge_residual_marks,
-            "per_year": per_year, "bear_years": bear, "mean_diff_bear": avg(bear, "diff"),
-            "mean_diff_other": avg(other, "diff"),
-            "max_dd_base": stats.max_drawdown([init] + [base_eq[d] for d in gate_days]),
-            "max_dd_overlay": stats.max_drawdown([init] + [over_eq[d] for d in gate_days if d in over_eq]),
-            "report_per_year": report_per_year}
+    out = {"confounded": confounded, "status": status, "base_trades": len(tb),
+           "hedge_invariant": "hedge_invariant" in gate_flags, "capacity": "capacity" in gate_flags,
+           "cut_days_gate": len({d for d, _ in shadow.cut_days if d <= last_gate}),
+           "hedge_days_share": sum(1 for r in gate_rows if r["hedge_net"] != 0.0) / max(1, len(gate_rows)),
+           "hedge_costs_gate": shadow.shadow_costs_by_year_until(max(gate_years)),
+           "hedge_borrow_gate": shadow.shadow_borrow_by_year_until(max(gate_years)),
+           "hedge_residual_marks": shadow.hedge_residual_marks,
+           "per_year": per_year, "bear_years": bear, "mean_diff_bear": avg(bear, "diff"),
+           "mean_diff_other": avg(other, "diff"),
+           "max_dd_base": stats.max_drawdown([init] + [base_eq[d] for d in gate_days]),
+           "max_dd_overlay": stats.max_drawdown([init] + [over_eq[d] for d in gate_days if d in over_eq]),
+           "dev_end": dev.calendar[-1]}
+    if report_years and dev is not panel:
+        try:                                              # never visible to the Researcher, not even as an error
+            rb, rs, rfirst = _ablation_pair(panel, spec_c, source_c, spec_base, source_base, cfg,
+                                            report_table or table, decider_factory, snap)
+            out["report"] = {"per_year": _ablation_years(rb, rs, panel, cfg, report_years),
+                             "flags": sorted({f for d, f in rs.flag_days if d > last_gate}),
+                             "confounded": [_trade_key(t) for t in trades_of(rb, panel, panel.T - 1, rfirst)] !=
+                                           [_trade_key(t) for t in trades_of(rs, panel, panel.T - 1, rfirst)],
+                             "hedge_residual_marks": rs.hedge_residual_marks}
+        except Exception:                                 # noqa: BLE001
+            out["report"] = {"error": "REPORT_RUN_FAILED"}
+    return out

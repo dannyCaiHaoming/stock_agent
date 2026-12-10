@@ -4,7 +4,7 @@ Researcher:   register <evals/harness/strategies-v2/<dir>> --reason TEXT [--pare
               dev-eval <dir> | trials | show <T0001>
 Gatekeeper:   transfer-holdout | record-review <T> --report .local/runs/<id>/astra-audit.md
               seal <evals/harness/strategies-v2/batches/<name>.json> | gate <batch no> | demote <T> --reason TEXT
-              verify | freeze-rules --report R [--user-ruling U] | freeze-impl --report R | baseline <T0013|T0020>
+              verify | freeze-rules --report R [--user-ruling U] | freeze-impl --report R --audited-version V | baseline <T0013|T0020>
 Run as: .venv/bin/python -I scripts/harness-v2.py <command> ...   (outputs: stdout; artifacts: .local/runs/harness-v2-*)
 """
 
@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--user-ruling", default=None)
     p = sub.add_parser("freeze-impl")
     p.add_argument("--report", required=True)
+    p.add_argument("--audited-version", required=True)
     p = sub.add_parser("baseline")
     p.add_argument("trial")
     a = ap.parse_args(argv)
@@ -86,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "freeze-rules":
             print(json.dumps(gk.freeze_rules(a.report, a.user_ruling)))
         elif a.cmd == "freeze-impl":
-            print(json.dumps(gk.freeze_impl(a.report, cfg)))
+            print(json.dumps(gk.freeze_impl(a.report, cfg, a.audited_version)))
         elif a.cmd == "baseline":
             out = gk.baseline(a.trial, cfg)
             print(json.dumps({k: v for k, v in out.items() if k != "result"}, indent=1))

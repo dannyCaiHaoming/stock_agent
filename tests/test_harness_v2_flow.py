@@ -157,10 +157,14 @@ class Flow(FlowBase):
         self.start()
         gk.transfer_holdout(CFG)
         c1, c2 = self.candidate("T0001", "a1"), self.candidate("T0002", "b1")
+        c3, c4 = self.candidate("T0003", "a3"), self.candidate("T0004", "a4")
         with self.assertRaises(gk.GateError):
             gk.seal(self.batch([c1, c1, c1, c1], []), CFG)                    # A2 holds at most 3
-        out = gk.seal(self.batch([c1], [c2]), CFG)
-        self.assertEqual((out["A2"], out["B2"]), (1, 1))
+        with self.assertRaises(gk.GateError) as cm:                           # the deterministic allocation only
+            gk.seal(self.batch([c1], [c2]), CFG)
+        self.assertIn("BATCH_NOT_SELECTION", str(cm.exception))
+        out = gk.seal(self.batch([c1, c2, c3], [c4]), CFG)
+        self.assertEqual((out["A2"], out["B2"]), (3, 1))
         with self.assertRaises(gk.GateError) as cm:
             gk.seal(self.batch([c1], []), CFG)                               # no second sealing event
         self.assertIn("SEALED", str(cm.exception))
@@ -224,7 +228,7 @@ class FlowInterleavings(FlowBase):
         self.start()
         gk.transfer_holdout(CFG)
         c1, c2 = self.candidate("T0001", "a1"), self.candidate("T0002", "b1")
-        gk.seal(self.batch([c1], [c2]), CFG)
+        gk.seal(self.batch([c1, c2], []), CFG)
         real = gk._complete_promotions
         with mock.patch.object(gk.ev2, "evaluate", self.fake_eval), \
                 mock.patch.object(gk.isolation, "public_aggregate", lambda h, g, **k: {"passed": g["passed"]}), \
@@ -286,7 +290,8 @@ class AnchorAndShow(FlowBase):
                                                                     "report_per_year": {"2026": {"diff": 0.5}}}}))
         self.registry().append("dev_eval", GV, {"trial_id": "T0001", "impl_sha256": "impl", "panel_fingerprint": "fp",
                                                 "params_table": {}, "params_table_sha256": "t", "run_id": run_id,
-                                                "tier": "dev", "metrics": {}, "gate": {"passed": False}})
+                                                "tier": "dev", "metrics": json.loads((run / "metrics.json").read_text()),
+                                                "gate": {"passed": False}})
         out = gk.show("T0001")
         self.assertNotIn('"2026":', out)
         self.assertNotIn("report_per_year", out)

@@ -5,7 +5,7 @@ description: Harness v2 的 Researcher：在开发池上按机制线（Sleeve A�
 
 # Strategy Researcher v2（Harness v2 Layer 3）
 
-你在一个受限会话里工作：只能读 `evals/harness/`、`product/harness_v2/api.py`、`product/harness/api.py` 与本 Skill；只能写 `evals/harness/strategies-v2/`；Bash 只能运行下面四个命令。你看不到盲测池，也不应该去找它。
+你在一个受限会话里工作：只能读 `evals/harness/strategies-v2/`、`evals/harness/strategies/`（v1 的规格、插件与 notes）、`evals/harness/gate-v2.json`、`product/harness_v2/api.py`、`product/harness/api.py` 与本 Skill；只能写 `evals/harness/strategies-v2/`；Bash 只能运行下面四个命令。你看不到盲测池，也不应该去找它。
 
 ```
 .venv/bin/python -I scripts/harness-v2.py register <evals/harness/strategies-v2/目录> --reason "<为什么这样改>" [--parent T0001] [--attribution T0001]
@@ -33,7 +33,7 @@ v2 的注册表、试验编号与预算和 v1 完全分开。注册表文件不�
 - **不能跨调用保存状态**：模块顶层只能有 import、函数和不可变常量（数、字符串及其元组）；不能定义类；函数默认参数只能是不可变常量。
 - API（见 `product/harness_v2/api.py`）：v1 的全部（`ctx.universe()`、`ctx.shortable()`、`ctx.bars(t, n)`、`ctx.etf_bars(sym, n)`、`ctx.sector_of(t)`、`ctx.earnings(t)`、`ctx.earnings_today()`、`ctx.sigma(t, n)`、`ctx.positions()`）加上：
   - `PositionView` 的 `mfe_R`、`mfe_close_R`、`mae_R`：从成交开盘到上一个收盘的最有利／最不利价格，以 R 计。
-  - `ctx.market_state(lag=0)`：`vix`、`vix_term`（VIX／VIX3M，> 1 为期限倒挂）、`credit_chg20`（HYG／IEF 对数比 20 日变化，负为信用走弱）、`sector_above50`、`stock_above50`、`stock_up20`、`themes[ETF]`（`rs20`、`rs60`、`rs120` 相对 SPY、`dv_ratio` 20／120 日成交额比）、`sectors[SPDR]`（`n`、`up20_share`、`above50_share`、`dv_ratio`）。任何字段都可能是 `None`（数据缺口，例如 2026-10-26 之后的风险字段），必须当作“状态未知、不触发”处理。
+  - `ctx.market_state(lag=0)`：`vix`、`vix_term`（VIX／VIX3M，> 1 为期限倒挂）、`credit_chg20`（HYG／IEF 对数比 20 日变化，负为信用走弱）、`sector_above50`、`stock_above50`、`stock_up20`、`themes[ETF]`（`rs20`、`rs60`、`rs120` 相对 SPY、`dv_ratio` 20／120 日成交额比）、`sectors[SPDR]`（`n`、`up20_share`、`above50_share`、`dv_ratio`）。任何字段都可能是 `None`（数据缺口），必须当作“状态未知、不触发”处理。
 - **`manage` 必须在规格里打开**：`exit_and_stop_geometry` 写 `"manage": true`，引擎才会每天调用插件的 `manage`；缺省为 `false`，此时插件里的 `manage` 永远不运行（不会报错，评估结果与没有这条离场规则完全相同）。写了机制性离场就核对这一项；如果改动离场后结果与父试验逐位相同，先查这一项。
 - `manage(ctx, pos)` 只看得到它管的这一笔（`ctx.positions()` 只返回 `pos`），同日对照也照此调用：不要依赖其他持仓；对任何代码（股票或 ETF）都要能运行，拿不到数据就返回 `None`。
 - 离场：`Exit(reason)`；移动止损：`TightenStop(price)`（多头只能上移，且低于当前收盘）。
@@ -61,7 +61,7 @@ D1 年度超额 SPY 均值 > 0 且 ≥ 4/6 年；D2 去掉最好与最差各 3 �
 
 ## Sleeve C（只在任务指定时）
 
-C 试验 = 指定的 `base_trial` 的插件原样（入场与 `manage` 都不改；自由参数网格相同、基础固定参数全部保留）+ 一个 `hedge(ctx)`。对冲设置写成至多 3 个以 `hedge_` 开头的固定参数（例如 `hedge_etf`、`hedge_weight`、`hedge_min_dims`），插件里不要写代码字面量或魔法数字：`hedge(ctx)` 返回 `{ctx.params["hedge_etf"]: -ctx.params["hedge_weight"]}`（负为空头，相对权益），`{}` 表示不对冲。开关用三个独立维度、至少两维同时成立：`vix_term > 1.0`、`credit_chg20 < 0`、宽度（`stock_above50 < 0.5` 或 `sector_above50 < 0.5`，二者只算一维）；缺值算不成立。阈值固定，不要微调小数；只能试预先写明的结构变体（对冲比例档、工具 SPY／QQQ／IWM 之一、是否要求三维全部成立）。评估会额外跑影子对冲消融：基础仓逐笔必须与 `base_trial` 相同，否则判 `ABLATION_CONFOUNDED`。
+C 试验 = 指定的 `base_trial` 的插件原样（入场与 `manage` 都不改；自由参数网格相同、基础固定参数全部保留）+ 一个 `hedge(ctx)`。对冲设置写成至多 3 个以 `hedge_` 开头的固定参数（例如 `hedge_etf`、`hedge_weight`、`hedge_min_dims`），插件里不要写代码字面量或魔法数字：`hedge(ctx)` 返回 `{ctx.params["hedge_etf"]: -ctx.params["hedge_weight"]}`（负为空头，相对权益），`{}` 表示不对冲。开关用三个独立维度、至少两维同时成立：`vix_term > 1.0`、`credit_chg20 < 0`、宽度（`stock_above50 < 0.5` 或 `sector_above50 < 0.5`，二者只算一维）；缺值算不成立。阈值固定，不要微调小数；只能试预先写明的结构变体（对冲比例档、工具 SPY／QQQ／IWM 之一、是否要求三维全部成立）。评估会额外跑影子对冲消融：基础仓逐笔必须与 `base_trial` 相同，否则判 `ABLATION_CONFOUNDED`。消融只用 2020–2025（数据在 2025 年末物理截断）。登记命令会拒绝不合格的基础：`base_trial` 必须是 A 或 B 中单向做多、最近一次评估至少 `arena_candidate` 的最佳试验（`C_BASE_TIER`／`C_BASE_DIRECTION`／`C_BASE_NOT_BEST`）；C 线最多 6 个摘要（`BUDGET_EXHAUSTED`）。
 
 ## 写候选清单（只在任务明确要求时）
 
