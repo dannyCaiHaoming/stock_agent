@@ -1,0 +1,9 @@
+{
+ "approved_by": "auditor",
+ "frozen_at": "2026-12-09T20:09:39Z",
+ "manifest": "evals/harness/manifests/rules-v2.json",
+ "manifest_sha256": "f2e9b389ca8a5e8dde610a3ba0bf1959ec7fa65f5ad446dcdf329bc985e0e0d2",
+ "report": ".local/runs/gemini-harness-v2-impl-r5/audit.md",
+ "report_sha256": "1d318eb82bdce96c24f3faddfefaa6251ea0b7305820d7bb0f96d909329c6869",
+ "verdict": "APPROVE"
+}

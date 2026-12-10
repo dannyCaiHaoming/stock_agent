@@ -1,0 +1,8 @@
+{
+ "files": {
+  "evals/harness/gate-v2.json": "c2b75bfbf7869d47761f479abc07b64bf87f99aea4e340f266ba438c5a0f2a2b",
+  "evals/harness/rules/harness-core-rules-v2.md": "0c278408203d44a8b67bf0174b7e4c786d8cad1b51569aaa5027c1bd0322e1c8"
+ },
+ "gate_version": "harness-gate-v2",
+ "version": "rules-v2"
+}

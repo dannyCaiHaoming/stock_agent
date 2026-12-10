@@ -1,0 +1,11 @@
+{
+ "rule": "any batch_seal/holdout_reservation/holdout_result in the v1 registry -> HOLDOUT_REUSED",
+ "transferred_at": "2026-12-09T20:09:42Z",
+ "v1_commit_sha256": "0f389e3938ed24f7b3c2b3ac71afd43f671dd051a8a3701274f523377e040ef3",
+ "v1_panel_blob_sha256": "76018b9d31e3e83d1a583723707517a9389885fd88327974efbbae75c388ca0c",
+ "v1_registry": {
+  "last_sha256": "038374dfd641b5d0b3bf5c0c04ead60ca3e7d766228d8afa2c35adbb47ab5d5f",
+  "lines": 78
+ },
+ "v2_commit_sha256": "84b75a4f4ff7d7d6ef6e929c7b1c58a050d7e89f3c107b143a3b95dcd5290322"
+}
