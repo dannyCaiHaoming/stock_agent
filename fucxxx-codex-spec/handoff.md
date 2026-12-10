@@ -29,8 +29,8 @@
 
 ## 待处理
 - 等待用户决定（Harness v2 收口，2026-12-10）：
-  1. **commit**（尚未提交任何 v2 文件）：建议在 `main` 分四组提交——① 实现与冻结：`product/harness_v2/`、`scripts/harness-v2.py`、`scripts/harness-researcher-v2.sh`、`evals/harness/v2/`、`evals/harness/gate-v2.json`、`evals/harness/manifests/{rules,impl}-v2.json`、`evals/harness/audits/{rules,impl}-v2.json`、`evals/harness/rules/harness-core-rules-v2.md`、`evals/harness/universes/holdout-v2.{commit,transfer}.json`、`tests/test_harness_v2_*.py`、`tests/harness_v2_helpers.py`；② 竞技场与清单：`product/arena_v2/`、`product/daily_v2/`、`scripts/harness-arena-v2.py`、`scripts/harness-daily.py`、`tests/test_arena_v2*.py`、`tests/test_daily_v2.py`、`product/skills/strategy-researcher-v2/`；③ 研究记录：`evals/harness/registry-v2.jsonl`、`evals/harness/strategies-v2/`；④ 文档：`fucxxx-codex-spec/{design.md,handoff.md}`、`designs/harness-v2-*.md`、`evidence/harness-v2-*.md`、`README.md`。`.handoff/` 仍不入库；盲测私有目录、密钥与锚点在 `.local/`，不入库。
-  2. **push**：另需用户同意。
+  1. **commit**：2026-12-10 用户同意“commit v2”，已在 `main` 分四组提交——4a43f8d（实现第 2 版、门槛 v2 与冻结清单）、68bfbb1（竞技场 v2、每日清单 v2、Skill）、1c310bf（v2 注册表与 16 个试验）、bf98a0e（设计、证据与 `docs/workflow/multi-model-dev.md`）。`.handoff/` 不入库；盲测私有目录、密钥与锚点留在 `.local/`。
+  2. **push**：未 push，另需用户同意。
   3. **每日定时运行**（美东收盘两小时后，约 JST 08:00 之后）：`.venv/bin/python -I scripts/harness-arena.py daily`（v1 研究账 T0020）→ `.venv/bin/python -I scripts/harness-arena-v2.py daily`（v2 研究账与晋级账影子轨；目前没有账本，空跑）→ `.venv/bin/python -I scripts/harness-daily.py run`（v2 清单；目前零晋级，清单为空）。是否建立 T3 定时任务由用户决定。
   4. **v1 停用说明**：盲测池已移交 v2，`scripts/harness.py seal`／`gate` 不再运行（运行即让 v2 判 `HOLDOUT_REUSED`）；`run-v1` 清单保留可复现。
   5. **v2-2 后续**：剩余预算 A 6、B 1、C 12。三条线的 Researcher 都建议不再在已检验的层面花额度；是否以新的机制假设继续（例如 A 线那笔 −7.06R 的逐笔跳空归因、A 线牛市年的结构性低敞口），由用户定。
