@@ -90,6 +90,13 @@ def registry(*, promoted=True, demoted=False, tier="dev_qualified", invalidated=
     return e
 
 
+def reseal(path, rows):
+    """Write rows as the official ledger writes them (chained and sealed), whatever their content."""
+    path.unlink(missing_ok=True)
+    for r in rows:
+        official.append_row(path, {k: v for k, v in r.items() if k not in ("prev_sha256", "row_sha256")})
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         base = REPO / ".local" / "runs" / "harness-tests"
@@ -126,9 +133,13 @@ class Base(unittest.TestCase):
                     panel_for=lambda t, d: FULL.truncated(CAL.index(d)),
                     regime_for=lambda t, d: {k: dict(v) for k, v in self.rows.items() if k <= d},
                     decider_factory=factory, demote=self.demote, arena_dir=self.root / "arena",
-                    out_dir=self.root / "out", code=lambda: {"code": "x"})
+                    out_dir=self.root / "out", code=lambda: {"code": "x"}, tape_root=self.root / "tapes",
+                    lock_dir=self.root / "locks", list_code=lambda: {"list": "x"})
         args.update(kw)
         return run2.Env(**args)
+
+    def receipt(self, doc):
+        return json.loads((self.root / "out" / doc["decision_day"] / "receipt.json").read_text())
 
     def evening(self, i):
         _, early = clock.sessions(CAL[i], CAL[i])
@@ -198,7 +209,7 @@ class ThreeInputsAndIsolation(Base):
         doc, app = self.day(START)
         self.assertEqual((doc["sleeves"], doc["promotions"]), ([], 0))
         self.assertEqual(len(app["books"]), 1)
-        self.assertEqual(app["books"][0]["status"], "arena_candidate")
+        self.assertEqual(app["books"][0]["status"], "research (arena_candidate)")
         self.assertEqual([x["shadow_track"] for x in app["books"][0]["differences"]], ["EXIT"])
         md = (self.root / "out" / CAL[START] / "research-appendix.md").read_text().strip().splitlines()
         self.assertTrue(all(l.startswith(f"# {appendix.LABEL}") or l.startswith(appendix.LABEL) or not l.strip()
@@ -292,9 +303,11 @@ class TrustChain(unittest.TestCase):
             with self.assertRaises(bd.Untrusted):
                 bd.trusted_snapshot(reg, lambda: {"ok": True})                       # missing
             reg.write_bytes(b"")
-            ok = {"ok": True, "registry": {"ok": True, "lines": 0, "anchored": True}}
+            ok = {"ok": True, "registry": {"ok": True, "lines": 0, "anchored": True, "anchor_seq": 0,
+                                           "sha256": hashlib.sha256(b"").hexdigest()}}
             self.assertEqual(bd.trusted_snapshot(reg, lambda: ok)["lines"], 0)
-            for rep in ({**ok, "ok": False}, {"ok": True, "registry": {"ok": True, "lines": 0, "anchored": False}}):
+            legacy = {"ok": True, "registry": {"ok": True, "lines": 0, "anchored": True}}   # no byte binding
+            for rep in ({**ok, "ok": False}, {"ok": True, "registry": {**ok["registry"], "anchored": False}}, legacy):
                 with self.assertRaises(bd.Untrusted):
                     bd.trusted_snapshot(reg, lambda r=rep: r)
 
@@ -320,7 +333,9 @@ class Breaker(Base):
         doc, _ = self.days_to(START + 4)
         self.assertEqual(len(self.demoted), 1)
         self.assertIn("DRAWDOWN", " ".join(doc["excluded"][-1]["reasons"]))
-        self.assertIn("demotion_seq", doc["excluded"][-1])
+        self.assertTrue(doc["excluded"][-1]["demotion_written"])
+        self.assertIn("demotion_seq", self.receipt(doc)["demotions"][-1])        # physical seq: receipt only
+        self.assertNotIn("demotion_seq", json.dumps(doc))
         doc2, _ = run2.run_day(self.env(), doc["decision_day"])
         self.assertEqual(len(self.demoted), 1)                 # now excluded by the binding (DEMOTED)
         self.assertEqual(doc2["sleeves"], [])
@@ -333,7 +348,7 @@ class Breaker(Base):
             raise run2.DemoteError("NOT_PROMOTED: only a currently promoted trial can be demoted")
         doc, _ = self.days_to(START + 4, demote=already)
         self.assertFalse([w for w in doc["warnings"] if "DEMOTION_WRITE_FAILED" in w])
-        self.assertEqual(doc["excluded"][-1].get("note"), "already demoted")
+        self.assertEqual(self.receipt(doc)["demotions"][-1].get("note"), "already demoted")
 
     def test_write_failure_still_excludes(self):
         self.entries = registry(mdd=0.00001)
@@ -360,8 +375,8 @@ class Breaker(Base):
         self.assertEqual(self.demoted, [])
         path = self.root / "arena" / "official-T0001" / "days.jsonl"
         rows = [json.loads(l) for l in path.read_text().splitlines()]
-        rows[-1]["official"]["equity"] = 1.0                    # a corrupted equity that would demote under rule D
-        path.write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in rows))
+        rows[-1]["official"]["equity"] = 1.0                    # a corrupted equity that would demote under rule D,
+        reseal(path, rows)                                      # re-sealed so only the replay can catch it
         doc, _ = run2.run_day(self.env(), CAL[START + 3])
         self.assertEqual(self.demoted, [])
         self.assertIn("REPLAY_MISMATCH", doc["sleeves"][0]["no_list"])
@@ -395,12 +410,14 @@ class LedgerGuards(Base):
         p = self.root / "d.jsonl"
         good = {"day": "2021-03-01", "official": {"equity": 1.0}, "appended_at": "2021-03-01T23:00:00.000Z",
                 "regime": {"vix": 1.0, "vix_vix3m": 1.0, "hyg_ief_chg20": 0.0}}
-        p.write_text(json.dumps(good) + "\n" + json.dumps(good) + "\n")
+        reseal(p, [good, good])
         self.assertEqual(official.read_prefix(p)[1], "LEDGER_ORDER: line 2")
         bad = dict(good, day="2021-03-02", regime={"vix": None})
-        p.write_text(json.dumps(good) + "\n" + json.dumps(bad) + "\n")
+        reseal(p, [good, bad])
         rows, why = official.read_prefix(p)
         self.assertEqual((len(rows), why), (1, "LEDGER_REGIME: line 2"))
+        p.write_text(json.dumps(good) + "\n")                   # an unsealed line is not a record
+        self.assertEqual(official.read_prefix(p)[1], "LEDGER_BAD_LINE: 1")
 
 
 class Hedges(unittest.TestCase):
@@ -558,8 +575,8 @@ class ArenaFetchRetry(unittest.TestCase):
                 def filing_text(self, *a):
                     return {}
 
-                def estimate_down(self, *a):
-                    return None
+                def estimates(self, *a):
+                    return []
 
                 def news(self, *a):
                     return []
@@ -607,8 +624,8 @@ class ResearchBookRules(unittest.TestCase):
         self.assertEqual((ok["kind"], ok["forward"]["year"]), ("research", "2026"))
         for entries, spec, ssha, code in ((registry(), None, SSHA, "PROMOTED"),
                                           (registry(promoted=False, tier="dev"), None, SSHA, "NOT_A_CANDIDATE"),
-                                          (registry(promoted=False, tier="arena_candidate"), dict(GRID_SPEC, sleeve="C"),
-                                           SSHA, "ABLATION"),
+                                          (registry(promoted=False, tier="arena_candidate", hyp_sleeve="C"),
+                                           dict(GRID_SPEC, sleeve="C"), SSHA, "NOT_THE_RESEARCH_CANDIDATE"),
                                           (registry(promoted=False, tier="arena_candidate"), None, "x" * 64,
                                            "TRIAL_HASH")):
             with self.assertRaises(abook.BookError) as cm:
@@ -627,7 +644,8 @@ class SnapshotSameLineCount(unittest.TestCase):
 
             def swap():
                 reg.write_bytes(b'{"a": 2}\n')
-                return {"ok": True, "registry": {"ok": True, "lines": 1, "anchored": True}}
+                return {"ok": True, "registry": {"ok": True, "lines": 1, "anchored": True, "anchor_seq": 1,
+                                                 "sha256": hashlib.sha256(b'{"a": 2}\n').hexdigest()}}
             with self.assertRaises(bd.Untrusted):
                 bd.trusted_snapshot(reg, swap)
         finally:
@@ -664,8 +682,9 @@ class AuditR2(Base):
         good = {"day": "2021-03-01", "official": {"equity": 1e6}, "appended_at": "2021-03-01T23:00:00.000Z",
                 "regime": {"vix": 1.0, "vix_vix3m": 1.0, "hyg_ief_chg20": 0.0}}
         bad = dict(good, day="2021-03-02", appended_at="yesterday")
-        p.write_text(json.dumps(good) + "\n" + json.dumps(bad) + "\n")
-        self.assertEqual(official.read_prefix(p), ([good], "LEDGER_BAD_LINE: 2"))
+        reseal(p, [good, bad])
+        rows, why = official.read_prefix(p)
+        self.assertEqual(([r["day"] for r in rows], why), (["2021-03-01"], "LEDGER_BAD_LINE: 2"))
 
 
 if __name__ == "__main__":

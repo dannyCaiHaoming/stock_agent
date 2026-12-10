@@ -190,9 +190,14 @@ def shadow_book(ledger: Path) -> tuple[dict, dict]:
     from product.arena import book as v1book
     from product.arena_v2 import book as bk
     g1, g2 = _v2()
+    from product.harness_v2 import gate as gate2
     off = json.loads((ledger.parent / "book.json").read_text())
     warm = json.loads((ledger.parent / "regime-warmup.json").read_text())
-    _, _, _, ssha, psha, _ = strategy(off["trial_id"])
+    entries, _, _, ssha, psha, _ = strategy(off["trial_id"])
+    cur = gate2.current_status(entries, off["trial_id"], g2.load_config()["gate_version"])
+    if cur is None or cur["kind"] != "promotion":           # demoted: the shadow track stops (hardening D8)
+        raise bk.BookError(f"NOT_PROMOTED: {off['trial_id']} is {cur['kind'] if cur else 'not promoted'}; "
+                           f"the shadow track is not advanced")
     bad = [k for k, ok in (("FROZEN_MISMATCH", off.get("impl_sha256") == g2.impl_sha()),
                            ("STRATEGY_CHANGED", (off.get("spec_sha256"), off.get("plugin_sha256")) == (ssha, psha)),
                            ("POOL_CHANGED", off.get("pool_sha256") == v1book.pool_digest(g1.dev_pool())),
@@ -247,7 +252,7 @@ def cmd_daily(a, cfg) -> dict:
                             panel_for=lambda d, rd=run_dir: off2.forward_panel(d, cfg, rd / "panels"),
                             regime_for=lambda d, rd=run_dir: regime_rows(d, rd / "regime"),
                             decider_factory=decider_factory(True), veto_caller=veto_llm.call_cli, caller=llm.call_cli,
-                            veto_fetch=package.LiveFetch(), fetch=events.LiveFetch(), now=now, ledger_dir=ledger,
+                            veto_fetch=events.StrictVetoFetch(package.LiveFetch()), fetch=events.LiveFetch(), now=now, ledger_dir=ledger,
                             run_dir=run_dir, warmup_rows=warm)
         try:
             out[name] = daily.run(ctx, target)

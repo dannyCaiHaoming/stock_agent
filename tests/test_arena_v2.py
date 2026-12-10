@@ -144,8 +144,8 @@ class FakeFetch:
     def filing_text(self, ticker, accession, form, as_of):
         return self.texts.get(accession, {"text": "body", "published_at": "2026-12-04T21:45:13Z"})
 
-    def estimate_down(self, ticker, since, as_of):
-        return None
+    def estimates(self, ticker, as_of):
+        return []
 
     def news(self, ticker, as_of):
         return []

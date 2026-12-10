@@ -39,7 +39,8 @@ def decide(positions: Sequence[Mapping[str, Any]], *, decision_day: str, prev_cl
         det = events.detect(pos, prev_close, close_at, fetch)
         base = {"position_id": pos["signal_id"], "ticker": pos["ticker"], "decision_day": decision_day,
                 "exec_day": exec_day, "triggers": [t["trigger"] for t in det["triggers"]], "skip": det.get("skip"),
-                "data_errors": det.get("data_errors")}
+                "data_errors": det.get("data_errors"),
+                "estimate": next((t for t in det["triggers"] if t.get("trigger") == "ESTIMATE_DOWN"), None)}
         if not det["allowed"]:
             records.append({**base, "status": "NO_CALL", "action": det.get("default") or "HOLD"})
             continue

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping
+import math
+from typing import Any, Callable, Mapping
 
 from product.daily import actions as v1
 
@@ -21,10 +22,15 @@ POST_OPEN_RULE = ("after the open: base net B at open prices without positions t
                   "no band")
 
 
+SPLIT_NOTE = ("if this ETF splits on the execution day, each pre-open item is converted by the ratio and rounded down "
+              "separately (items listed)")
+
+
 def _hedge_actions(off: Mapping[str, Any]) -> list[dict[str, Any]]:
     merged: dict[tuple[str, int], dict[str, Any]] = {}
     for etf, side, delta in off.get("preopen_orders") or []:
-        m = merged.setdefault((etf, int(side)), {"close": False, "delta": 0})
+        m = merged.setdefault((etf, int(side)), {"close": False, "delta": 0, "items": []})
+        m["items"].append([etf, int(side), None if delta is None else int(delta)])
         if delta is None:
             m["close"] = True
         else:
@@ -40,9 +46,9 @@ def _hedge_actions(off: Mapping[str, Any]) -> list[dict[str, Any]]:
             continue
         else:
             act = ("BUY" if m["delta"] > 0 else "SELL") if side > 0 else ("SHORT" if m["delta"] > 0 else "COVER")
-            shares, note = abs(m["delta"]), "next regular open, market; sized with the decision-day close"
+            shares, note = abs(m["delta"]), "next regular open, market; sized with the decision-day close; " + SPLIT_NOTE
         out.append({"action": act, "kind": "hedge", "ticker": etf, "leg_side": side, "shares": shares,
-                    "held_before": held, "execution": note})
+                    "held_before": held, "execution": note, "items": m["items"]})
     return out
 
 
@@ -74,8 +80,9 @@ def build_sleeve(binding: Mapping[str, Any], rec: Mapping[str, Any], exec_day: s
                                 "expiring_next_session": sorted(p["ticker"] for p in off["positions"]
                                                                 if p.get("kind", "trade") == "trade" and not p["pending"]
                                                                 and int(p["held"]) + 1 >= max_hold)}
-    s.update({"sleeve": binding.get("sleeve"), "status": "promoted", "promotion_seq": binding.get("promotion_seq"),
-              "forward_start": binding.get("forward_start"), "same_signals_as": binding.get("same_signals_as")})
+    s.update({"sleeve": binding.get("sleeve"), "status": "promoted", "batch_no": binding.get("batch_no"),
+              "promoted_at": binding.get("promoted_at"), "forward_start": binding.get("forward_start"),
+              "same_signals_as": binding.get("same_signals_as")})
     return s
 
 
@@ -89,9 +96,7 @@ def check_sleeve(sleeve: Mapping[str, Any], rec: Mapping[str, Any], binding: Map
         problems.append("HEDGE_INVARIANT")
     if off.get("unsettled"):
         problems.append("UNSETTLED")
-    expected = build_sleeve(binding, rec, sleeve["exec_day"], sleeve["nominal"], etfs)
-    if json.dumps(expected["actions"], sort_keys=True) != json.dumps(sleeve["actions"], sort_keys=True):
-        problems.append("ACTIONS_DIFFER_FROM_RECORD")
+    problems += cross_check(sleeve["actions"], off, int(spec["exit_and_stop_geometry"]["max_hold_sessions"]))
     keys = [(a.get("kind"), a.get("signal_id") or a["ticker"], a.get("leg_side")) for a in sleeve["actions"]]
     if len(keys) != len(set(keys)):
         problems.append("DUPLICATE_ACTION")
@@ -207,11 +212,80 @@ def hedge_problems(off: Mapping[str, Any], spec: Mapping[str, Any]) -> list[str]
         if add_short > 0 and (sh + q_short > float(pp["short_cap"]) * eq + TOL or
                               lg - sh - q_short < float(lo) * eq - TOL):
             p.append("HEDGE_ADD_OVER_CAP: short side")
+        if add_long > 0:                                   # Engine2._projected_bounds cash_lo, before the add
+            short0 = sum(x["shares"] * x["last_px"] for x in trades if x["side"] < 0 and not x["pending"]) + \
+                sum(-n * px.get(e, 0.0) for e, n in held0.items() if n < 0)
+            if not isinstance(off.get("cash"), (int, float)):
+                p.append("HEDGE_CASH_UNKNOWN")
+            elif add_long * 1.002 > (float(off["cash"]) - q_long - short0 - q_short) * (1 + 1e-6) + TOL:
+                p.append("HEDGE_ADD_OVER_CAP: cash")
     return p
 
 
-def reconcile(sleeve: Mapping[str, Any], next_rec: Mapping[str, Any]) -> list[str]:
-    """v1 reconciliation for stock and ETF orders, plus the hedge branches of design 2.4."""
+def cross_check(acts: list[Mapping[str, Any]], off: Mapping[str, Any], max_hold: int) -> list[str]:
+    """Each action against the ledger facts it must come from, both ways (independent of build_sleeve): every queued
+    order is one BUY / SHORT with its shares, every trade position is exactly one EXIT (pending exit), EXPIRE (last
+    session) or HOLD, every pre-open hedge item sits in the hedge action of its (ETF, leg side)."""
+    p: list[str] = []
+    want: dict[tuple, tuple] = {}
+    for o in off.get("pending") or []:
+        want[("trade", o["signal_id"])] = ("BUY" if int(o["side"]) > 0 else "SHORT", o["ticker"], int(o["shares"]))
+    for x in off.get("positions") or []:
+        if x.get("kind", "trade") != "trade":
+            continue
+        act = "EXIT" if x["pending"] else ("EXPIRE" if int(x["held"]) + 1 >= max_hold else "HOLD")
+        want[("trade", x["signal_id"])] = (act, x["ticker"], int(x["shares"]))
+    items: dict[tuple, list] = {}
+    for etf, side, delta in off.get("preopen_orders") or []:
+        items.setdefault(("hedge", etf, int(side)), []).append([etf, int(side), None if delta is None else int(delta)])
+    legs = off.get("hedges") or {}
+
+    def hedge_want(etf: str, side: int, its: list) -> tuple:
+        """(action, shares, items) from the ledger alone: any full close -> HEDGE_CLOSE of the leg held at the
+        close; else the net change, BUY / SELL on a long leg, SHORT / COVER on a short leg."""
+        if any(d is None for _, _, d in its):
+            return ("HEDGE_CLOSE", int((legs.get(etf) or {}).get("shares", 0)), its)
+        net = sum(d for _, _, d in its)
+        act = ("BUY" if net > 0 else "SELL") if side > 0 else ("SHORT" if net > 0 else "COVER")
+        return (act, abs(net), its)
+    have: dict[tuple, tuple] = {}
+    for a in acts:
+        if a.get("kind") == "hedge":
+            key = ("hedge", a["ticker"], int(a["leg_side"]))
+            val = (a["action"], int(a["shares"]), a.get("items"))
+        else:
+            key = ("trade", a.get("signal_id"))
+            val = (a["action"], a["ticker"], int(a["queued_shares"] if a["action"] in ("BUY", "SHORT") else a["shares"]))
+        if key in have:
+            p.append(f"DUPLICATE_ACTION: {key[1]}")
+        have[key] = val
+    for k, v in want.items():
+        if have.get(k) != v:
+            p.append(f"MISMATCH: {k[1]} ledger {v} list {have.get(k)}")
+    for k, v in items.items():
+        net = sum(0 if d is None else d for _, _, d in v)
+        if any(d is None for _, _, d in v) or net != 0:
+            exp = hedge_want(k[1], k[2], v)
+            if have.get(k) != exp:
+                p.append(f"HEDGE_ITEMS: {k[1]} ledger {exp} list {have.get(k)}")
+        elif k in have:                                    # items that cancel out publish no action
+            p.append(f"NO_SOURCE: {k[1]} (pre-open items net to zero)")
+    for k in have:
+        if k not in want and k not in items:
+            p.append(f"NO_SOURCE: {k[1]}")
+    return p
+
+
+def _conv(n: int, ratio: float) -> int:
+    return int(math.copysign(math.floor(abs(n) * ratio + 1e-9), n)) if ratio != 1.0 else int(n)
+
+
+def reconcile(sleeve: Mapping[str, Any], next_rec: Mapping[str, Any], *,
+              split_of: Callable[[str], float] = lambda e: 1.0,
+              has_open: Callable[[str], bool] = lambda e: True) -> list[str]:
+    """v1 reconciliation for stock and ETF orders, plus the hedge branches of design 2.4. Quantities are converted
+    item by item with the execution day's split ratio (Engine2._corporate_actions); an add left unfilled is accepted
+    only when the ETF had no open that day."""
     trade = {**sleeve, "actions": [a for a in sleeve["actions"] if a.get("kind") == "trade"]}
     problems = v1.reconcile(trade, next_rec)
     off = next_rec["official"]
@@ -234,17 +308,25 @@ def reconcile(sleeve: Mapping[str, Any], next_rec: Mapping[str, Any]) -> list[st
                 problems.append(f"HEDGE_CLOSE_UNRECONCILED: {etf}")
             elif legs_open is None and not closed(etf, a["held_before"]):
                 problems.append(f"HEDGE_CLOSE_UNRECONCILED: {etf}")
-        elif a["action"] in ("SELL", "COVER"):
-            want = a["leg_side"] * (a["held_before"] - a["shares"])
+            continue
+        ratio = float(split_of(etf))
+        held = _conv(int(a["held_before"]), ratio)
+        moved = sum(_conv(int(d), ratio) for _, _, d in (a.get("items") or []) if d is not None) \
+            if a.get("items") else (a["shares"] if a["action"] not in ("SELL", "COVER") else -a["shares"])
+        if a["action"] in ("SELL", "COVER"):
+            want = a["leg_side"] * (held + moved)
             if legs_open is None:
                 if not (want == 0 and closed(etf, a["held_before"])):
                     problems.append(f"HEDGE_REDUCE_UNRECONCILED: {etf} no open entry")
             elif legs_open.get(etf, 0) != want:
                 problems.append(f"HEDGE_REDUCE_UNRECONCILED: {etf} {legs_open.get(etf, 0)} != {want}")
         else:                                              # an add: filled at the open, or skipped without an open
-            want = a["leg_side"] * (a["held_before"] + a["shares"])
+            want = a["leg_side"] * (held + moved)
             got = legs_open.get(etf, 0) if legs_open is not None else 0
-            if got not in (want, a["leg_side"] * a["held_before"]):
+            if got == a["leg_side"] * held and got != want:
+                if has_open(etf):
+                    problems.append(f"HEDGE_ADD_UNRECONCILED: {etf} not filled although it had an open")
+            elif got != want:
                 problems.append(f"HEDGE_ADD_UNRECONCILED: {etf} {got}")
     for h in opened:
         after = h.get("after_moc") or {}
@@ -254,6 +336,15 @@ def reconcile(sleeve: Mapping[str, Any], next_rec: Mapping[str, Any]) -> list[st
             if have != n and not off.get("hedge_invariant"):
                 problems.append(f"HEDGE_MOC_UNRECONCILED: {etf} {have} != {n}")
     return problems
+
+
+ACTION_KEYS = ("decision_day", "exec_day", "sleeves", "excluded", "bindings_basis", "promotions")
+
+
+def actions_sha(doc: Mapping[str, Any]) -> str:
+    """The decision content only (no generation time, warnings or code digests): stable across reruns of one day."""
+    body = {k: doc.get(k) for k in ACTION_KEYS}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def content_sha(doc: Mapping[str, Any]) -> str:
@@ -268,23 +359,37 @@ def render_md(doc: Mapping[str, Any], appendix_line: str | None = None) -> str:
     if doc.get("untrusted"):
         lines += [f"**REGISTRY UNTRUSTED** — no list published today ({doc['untrusted']}). This is not 'zero "
                   f"promotions'.", ""]
-    reg = doc.get("registry") or {}
-    lines += [f"- Registry v2 snapshot: {reg.get('lines')} lines, sha256 {str(reg.get('sha256'))[:12]}…; promoted "
-              f"strategies: {doc.get('promotions')}", "- Broker access: read only. This file places no orders."]
+    lines += [f"- Promoted v2 strategies: {doc.get('promotions')} (registry lines used: bindings_basis; the full "
+              f"snapshot is in receipt.json)", "- Broker access: read only. This file places no orders."]
     lines += [f"- WARNING: {w}" for w in doc.get("warnings", [])]
     lines += [f"- Excluded {x['trial_id']}: {', '.join(x['reasons'])}" for x in doc.get("excluded", [])]
     lines.append("")
     sleeves = doc.get("sleeves") or []
-    if not any(s.get("actions") for s in sleeves):
-        lines += ["## Actions", "", "No currently promoted v2 strategy has actions: **no actions** today.", ""]
+    failed = bool(doc.get("untrusted")) or any(str(w).startswith("RUN_FAILED") for w in doc.get("warnings", []))
+    stopped = [(s["trial_id"], s["no_list"]) for s in sleeves if s.get("no_list")]
+    stopped += [(x["trial_id"], ", ".join(x.get("reasons", []))) for x in doc.get("excluded", [])
+                if x.get("currently_promoted")]                      # promoted but not published (astra r1 #10)
+    if failed:
+        lines += ["## Actions", "", "**No list published today** (see the warnings above).", ""]
+    elif stopped:
+        lines += ["## Actions", ""] + [f"- **No list published for {t}**: {why}" for t, why in stopped]
+        lines.append("")
+    elif not any(s.get("actions") for s in sleeves):
+        if not doc.get("promotions"):
+            why = "No v2 strategy is promoted"
+        elif not sleeves:
+            why = "Every promoted v2 strategy was demoted in this run"
+        else:
+            why = "Every promoted v2 strategy published its list and none has actions"
+        lines += ["## Actions", "", why + ": **no actions** today.", ""]
     for name in ("A", "B", "C"):
         group = [s for s in sleeves if s.get("sleeve") == name]
         if not group:
             continue
         lines += [f"## Sleeve {name}", ""]
         for s in group:
-            title = (f"### {s['trial_id']} — {s.get('strategy')} ({s.get('mechanism')}), promoted seq "
-                     f"{s.get('promotion_seq')}, forward since {s.get('forward_start')}")
+            title = (f"### {s['trial_id']} — {s.get('strategy')} ({s.get('mechanism')}), batch {s.get('batch_no')} "
+                     f"promoted {s.get('promoted_at')}, forward since {s.get('forward_start')}")
             lines += [title, ""]
             if s.get("same_signals_as"):
                 lines += [f"SAME_SIGNALS_AS {s['same_signals_as']}: shares the base entry logic; the hedge changes "
@@ -298,7 +403,8 @@ def render_md(doc: Mapping[str, Any], appendix_line: str | None = None) -> str:
                       "| --- | --- | --- | --- | --- | --- | --- | --- |"]
             for a in s["actions"]:
                 if a.get("kind") == "hedge":
-                    lines.append(f"| {a['action']} (hedge) | {a['ticker']} | {a['shares']} | — | — | "
+                    its = "; ".join(f"{'close all' if d is None else f'{d:+d}'}" for _, _, d in a.get("items") or [])
+                    lines.append(f"| {a['action']} (hedge) | {a['ticker']} | {a['shares']} (items: {its}) | — | — | "
                                  f"{a['execution']} | — | — |")
                 elif a["action"] in ("BUY", "SHORT"):
                     lines.append(f"| {a['action']}{' (ETF)' if a.get('is_etf') else ''} | {a['ticker']} | "

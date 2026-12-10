@@ -68,8 +68,21 @@ def fetch_prices(start: str, end: str) -> dict[str, dict[str, tuple[float | None
     return out
 
 
-def complete(row: Mapping[str, Any] | None) -> bool:
-    return bool(row) and all(isinstance(row.get(c), (int, float)) and math.isfinite(row[c]) for c in COLUMNS)
+def complete(row: Any) -> bool:
+    return isinstance(row, Mapping) and all(isinstance(row.get(c), (int, float)) and not isinstance(row.get(c), bool)
+                                            and math.isfinite(row[c]) for c in COLUMNS)
+
+
+def history_complete(rows: Mapping[str, Any]) -> bool:
+    """Every XNYS session from the first complete row to the last row has a complete row (rolling windows start
+    empty; a session missing altogether counts as a hole, Gemini hardening r2 #4)."""
+    from product.arena import clock
+    days = sorted(rows)
+    first = next((d for d in days if complete(rows[d])), None)
+    if first is None:
+        return False
+    cal, _ = clock.sessions(first, days[-1])
+    return all(complete(rows.get(d)) for d in cal)
 
 
 def write_rows(rows: list[Mapping[str, Any]], path: Path) -> None:
@@ -99,13 +112,35 @@ def rows_through(day: str, cache_dir: Path) -> dict[str, dict[str, Any]]:
     from datetime import date, timedelta
     path = cache_dir / f"regime-{day}.json"
     if path.exists():
-        return json.loads(path.read_text())
+        rows = json.loads(path.read_text())
+        if complete(rows.get(day)) and history_complete(rows):
+            return rows
+        path.unlink()                                # an incomplete cache from an earlier rule: fetch again
     end = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
     rows = {r["date"]: r for r in rows_from_prices(fetch_prices("2017-01-01", end)) if r["date"] <= day}
-    if not complete(rows.get(day)):
+    if not complete(rows.get(day)) or not history_complete(rows):
         return rows                                  # not ready: never cached, a rerun fetches again
     cache_dir.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(rows, sort_keys=True))
     tmp.replace(path)
     return rows
+
+
+def rule() -> dict[str, Any]:
+    """The market_state build rule an official or research book binds (column whitelist, this builder, the macro
+    script it reproduces, the lag)."""
+    import hashlib
+    from product.harness_v2.data import REGIME_COLS
+    repo = Path(__file__).resolve().parents[2]
+
+    def sha(rel: str) -> str:
+        return hashlib.sha256((repo / rel).read_bytes()).hexdigest()
+    return {"columns": dict(REGIME_COLS), "builder": "product/arena_v2/regime.py",
+            "builder_sha256": sha("product/arena_v2/regime.py"),
+            "macro_script_sha256": sha("scripts/build-macro-panel.py"), "lag": LAG}
+
+
+def rows_sha(rows: Mapping[str, Mapping[str, Any]]) -> str:
+    import hashlib
+    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()

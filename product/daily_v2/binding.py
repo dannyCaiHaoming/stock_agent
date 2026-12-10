@@ -23,7 +23,8 @@ from product.harness_v2 import gate as gate2
 
 REPO = Path(__file__).resolve().parents[2]
 REGISTRY = REPO / "evals" / "harness" / "registry-v2.jsonl"
-IMPL_MANIFEST = REPO / "evals" / "harness" / "manifests" / "impl-v2.json"
+IMPL_VERSION = "impl-v2.1"                 # equals product.harness_v2.gatekeeper.IMPL_VERSION (tested)
+IMPL_MANIFEST = REPO / "evals" / "harness" / "manifests" / f"{IMPL_VERSION}.json"
 COMMIT2 = REPO / "evals" / "harness" / "universes" / "holdout-v2.commit.json"
 GATE_VERSION = "harness-gate-v2"
 Untrusted = v1.Untrusted
@@ -38,7 +39,38 @@ def run_verify() -> dict:
 
 
 def trusted_snapshot(registry: Path = REGISTRY, verify: Callable[[], dict] = run_verify) -> dict[str, Any]:
-    return v1.trusted_snapshot(registry, verify)
+    """The v1 rule (bytes before and after `verify` identical, verify ok, chained, anchored, same line count) plus the
+    byte binding of impl-v2.1 (design harness-v2-hardening.md H4): `verify` reports the SHA-256 of the exact bytes it
+    checked and the anchored head; both must describe the bytes parsed here, so a registry swapped only while the
+    child ran (parent reads A, child verifies B, parent reads A again) is refused."""
+    if not registry.exists():
+        raise Untrusted("REGISTRY_MISSING")
+    before = registry.read_bytes()
+    report = verify()
+    after = registry.read_bytes() if registry.exists() else b""
+    reg = report.get("registry") or {}
+    n = len([x for x in before.split(b"\n") if x])
+    problems = []
+    if before != after:
+        problems.append("REGISTRY_CHANGED_DURING_VERIFY")
+    if not report.get("ok"):
+        problems.append("VERIFY_NOT_OK")
+    if not reg.get("ok"):
+        problems.append(f"REGISTRY_NOT_OK: {reg.get('error')}")
+    if not reg.get("anchored"):
+        problems.append("REGISTRY_NOT_ANCHORED")
+    if reg.get("lines") != n:
+        problems.append(f"LINE_COUNT: verify {reg.get('lines')} vs snapshot {n}")
+    if reg.get("sha256") != hashlib.sha256(before).hexdigest():
+        problems.append("VERIFIED_BYTES_DIFFER")
+    if reg.get("anchor_seq") != n:
+        problems.append(f"ANCHOR_HEAD: verify {reg.get('anchor_seq')} vs snapshot {n}")
+    if problems:
+        raise Untrusted("; ".join(problems))
+    lines = [x for x in before.split(b"\n") if x]
+    return {"lines": n, "sha256": hashlib.sha256(before).hexdigest(), "entries": v1.parse_chain(before),
+            "line_sha": {k + 1: hashlib.sha256(x).hexdigest() for k, x in enumerate(lines)},
+            "verify": {k: reg.get(k) for k in ("lines", "sha256", "anchor_seq", "anchor_sha256")}}
 
 
 def frozen_inputs() -> dict[str, str]:
@@ -115,24 +147,30 @@ def bindings(entries: list[dict], *, impl_sha: str, combined_fp: str, commit_sha
         cur = gate2.current_status(entries, tid, gate_version)
         if cur is None or cur["kind"] != "promotion":
             why.append(f"DEMOTED: seq {cur['seq']}" if cur else "NOT_PROMOTED")
+        seqs = sorted({x["seq"] for x in (pr, seal, res, ev, hyp, cur) if isinstance(x, dict) and "seq" in x})
         if why:
-            excluded.append({"trial_id": tid, "promotion_seq": pr["seq"], "reasons": why})
+            excluded.append({"trial_id": tid, "promotion_seq": pr["seq"], "reasons": why, "basis_seqs": seqs,
+                             "promoted_at": pr.get("ts"),
+                             "currently_promoted": bool(cur and cur["kind"] == "promotion")})
             continue
         if tid in seen:
-            seen[tid]["later_promotions"].append({"seq": pr["seq"], "batch_no": pr["batch_no"],
+            seen[tid]["later_promotions"].append({"promoted_at": pr.get("ts"), "batch_no": pr["batch_no"],
                                                   "same_table": pr["params_table_sha256"] ==
                                                   seen[tid]["params_table_sha256"]})
             continue
         try:
             spec, source, ssha, psha = load_strategy(cand["strategy_dir"])
         except Exception as exc:                          # noqa: BLE001 - a missing strategy is an exclusion
-            excluded.append({"trial_id": tid, "promotion_seq": pr["seq"], "reasons": [f"STRATEGY: {exc}"]})
+            excluded.append({"trial_id": tid, "promotion_seq": pr["seq"], "reasons": [f"STRATEGY: {exc}"],
+                             "basis_seqs": seqs, "promoted_at": pr.get("ts"), "currently_promoted": True})
             continue
         if (ssha, psha) != (pr["spec_sha256"], pr["plugin_sha256"]):
-            excluded.append({"trial_id": tid, "promotion_seq": pr["seq"], "reasons": ["STRATEGY_FILES_CHANGED"]})
+            excluded.append({"trial_id": tid, "promotion_seq": pr["seq"], "reasons": ["STRATEGY_FILES_CHANGED"],
+                             "basis_seqs": seqs, "promoted_at": pr.get("ts"), "currently_promoted": True})
             continue
         if hyp.get("sleeve") != spec.get("sleeve") or hyp.get("base_trial") != spec.get("base_trial"):
-            excluded.append({"trial_id": tid, "promotion_seq": pr["seq"], "reasons": ["HYPOTHESIS_SLEEVE"]})
+            excluded.append({"trial_id": tid, "promotion_seq": pr["seq"], "reasons": ["HYPOTHESIS_SLEEVE"],
+                             "basis_seqs": seqs, "promoted_at": pr.get("ts"), "currently_promoted": True})
             continue
         table = cand["params_table"]
         year = max(table, key=int)
@@ -143,7 +181,9 @@ def bindings(entries: list[dict], *, impl_sha: str, combined_fp: str, commit_sha
              "plugin_sha256": psha, "params_table_sha256": pr["params_table_sha256"], "params_year": year,
              "combo": combo, "params": grid_combos(spec)[combo], "promotion_seq": pr["seq"], "promoted_at": pr["ts"],
              "batch_no": pr["batch_no"], "forward_start": arena_book.first_session_after(clock.parse_utc(pr["ts"])),
-             "holdout_max_drawdown": float(mdd) if isinstance(mdd, (int, float)) else None, "later_promotions": []}
+             "holdout_max_drawdown": float(mdd) if isinstance(mdd, (int, float)) else None, "later_promotions": [],
+             "basis_seqs": seqs, "seal_inputs_sha256": seal.get("inputs_sha256"),
+             "dev_eval_impl_sha256": ev.get("impl_sha256"), "dev_eval_tier": ev.get("tier")}
         seen[tid] = b
         out.append(b)
     ids = {b["trial_id"] for b in out}
@@ -152,13 +192,48 @@ def bindings(entries: list[dict], *, impl_sha: str, combined_fp: str, commit_sha
     return out, excluded
 
 
-OFFICIAL_CODE = ["product/daily_v2/binding.py", "product/daily_v2/official.py", "product/daily_v2/actions.py",
-                 "product/daily_v2/run.py", "product/arena_v2/accounts.py", "product/arena_v2/regime.py",
-                 "product/arena/clock.py", "product/arena/readiness.py"]
+def public_basis(b: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields of a binding that decide the official state, without physical sequence numbers or line hashes (those
+    go to receipt.json): research records before or between them cannot change the official JSON (astra r1 #6)."""
+    keys = ("trial_id", "sleeve", "base_trial", "batch_no", "promoted_at", "spec_sha256", "plugin_sha256",
+            "params_table_sha256", "params_year", "combo", "seal_inputs_sha256", "holdout_max_drawdown",
+            "dev_eval_impl_sha256", "dev_eval_tier", "forward_start")
+    return {k: b.get(k) for k in keys}
+
+
+def public_excluded(x: Mapping[str, Any]) -> dict[str, Any]:
+    reasons = [r.split(": seq")[0] if str(r).startswith("DEMOTED: seq") else r for r in x.get("reasons", [])]
+    return {"trial_id": x["trial_id"], "promoted_at": x.get("promoted_at"), "reasons": reasons,
+            "currently_promoted": bool(x.get("currently_promoted"))}
+
+
+# Ledger code (hardening D2): everything that decides the content of an official ledger and the demotion rules. A
+# change stops the book (book.json `code`). The frozen implementation (impl manifest) is bound separately.
+LEDGER_CODE = ["product/daily_v2/official.py", "product/daily_v2/binding.py", "product/daily_v2/run.py",
+               "product/daily_v2/env.py", "product/arena_v2/accounts.py", "product/arena_v2/engine.py",
+               "product/arena_v2/regime.py", "product/arena_v2/tape.py", "product/arena/accounts.py",
+               "product/arena/book.py", "product/arena/clock.py", "product/arena/readiness.py",
+               "product/daily/official.py", "product/daily/binding.py"]
+# Not bound here: the data acquisition layer (product/mcp/, product/runtime/), whose output reaches a ledger only
+# through the accepted tape and the recorded market_state rows (both fingerprinted per day). The trust chain (which
+# strategy is bound, the holdout drawdown H), the run orchestration and the demotion decision are ledger code (astra
+# hardening r1 #7): a change there stops the book.
+# List code: builds, checks, reconciles and renders the published list. Recorded in the official JSON every day; a
+# change does not stop a book (a fix to the list must not cost a promoted strategy).
+LIST_CODE = ["product/daily_v2/actions.py", "product/daily/actions.py"]
+OFFICIAL_CODE = LEDGER_CODE
+
+
+def _digests(files: list[str]) -> dict[str, str]:
+    missing = [f for f in files if not (REPO / f).exists()]
+    if missing:
+        raise FileNotFoundError(f"OFFICIAL_CODE_MISSING: {missing}")
+    return {f: hashlib.sha256((REPO / f).read_bytes()).hexdigest() for f in files}
 
 
 def official_code() -> dict[str, str]:
-    missing = [f for f in OFFICIAL_CODE if not (REPO / f).exists()]
-    if missing:
-        raise FileNotFoundError(f"OFFICIAL_CODE_MISSING: {missing}")
-    return {f: hashlib.sha256((REPO / f).read_bytes()).hexdigest() for f in OFFICIAL_CODE}
+    return _digests(LEDGER_CODE)
+
+
+def list_code() -> dict[str, str]:
+    return _digests(LIST_CODE)

@@ -26,19 +26,35 @@ def _read(path: Path) -> list[dict]:
     return out
 
 
-def tiers_from(entries: list[dict] | None, gate_version: str = "harness-gate-v2") -> dict[str, str] | None:
+def tiers_from(entries: list[dict] | None, gate_version: str = "harness-gate-v2") -> dict[str, dict] | None:
+    """trial -> {"tier": latest dev tier, "current": "promotion" | "demotion" | None} from the trusted snapshot."""
     if entries is None:
         return None
     from product.harness_v2 import gate as gate2
-    out: dict[str, str] = {}
+    out: dict[str, dict] = {}
     for e in entries:
         if e["kind"] == "dev_eval" and e.get("gate_version") == gate_version:
-            out[e["trial_id"]] = e.get("tier") or "dev"
+            out[e["trial_id"]] = {"tier": e.get("tier") or "dev", "current": None}
     for tid in list(out):
         cur = gate2.current_status(entries, tid, gate_version)
         if cur is not None:
-            out[tid] = "promoted" if cur["kind"] == "promotion" else "demoted"
+            out[tid]["current"] = cur["kind"]
     return out
+
+
+def research_label(t: Mapping[str, Any] | None, tid: str | None) -> str:
+    """A research book is always labelled research with its dev tier (never `promoted`, hardening D8)."""
+    if t is None:
+        return "research (unknown)"
+    note = {"promotion": f"; trial now promoted, its official book is official-{tid}",
+            "demotion": "; trial promoted then demoted"}.get(t.get("current"), "")
+    return f"research ({t['tier']}{note})"
+
+
+def shadow_label(t: Mapping[str, Any] | None) -> str:
+    cur = (t or {}).get("current")
+    return {"promotion": "promoted (shadow track)", "demotion": "demoted (shadow track stopped)"}.get(
+        cur, "not promoted (shadow track)")
 
 
 def _section(name: str, ledger: Path, day: str, tier: str) -> dict[str, Any] | None:
@@ -82,13 +98,13 @@ def build(day: str, arena_dir: Path, tiers: Mapping[str, str] | None) -> dict[st
     for d in sorted(arena_dir.glob("research-*")):
         if (d / "book.json").exists():
             tid = json.loads((d / "book.json").read_text()).get("trial_id")
-            tier = "UNTRUSTED_REGISTRY" if tiers is None else tiers.get(tid, "unknown")
+            tier = "UNTRUSTED_REGISTRY" if tiers is None else research_label(tiers.get(tid), tid)
             books.append(_section(d.name, d, day, tier))
     for d in sorted(arena_dir.glob("official-*")):
         sh = d / "shadow"
         if (sh / "days.jsonl").exists() or (sh / "book.json").exists():
             tid = d.name.removeprefix("official-")
-            tier = "UNTRUSTED_REGISTRY" if tiers is None else f"{tiers.get(tid, 'unknown')} (shadow track)"
+            tier = "UNTRUSTED_REGISTRY" if tiers is None else shadow_label(tiers.get(tid))
             sec = _section(d.name + "/shadow", sh, day, tier)
             if sec is not None:
                 sec["trial_id"] = sec.get("trial_id") or tid

@@ -83,6 +83,17 @@ def required_etfs(cfg: Mapping[str, Any]) -> list[str]:
     return sorted(set(readiness.required_etfs()) | set(m["trade"]) | set(m["hedge"]) | {"BIL", "SPY"})
 
 
+def fetch_problems(panel: Panel) -> list[str]:
+    """A failed price or 8-K fetch is not 'no bar' or 'no filing' (hardening D4): the session is not ready."""
+    meta = panel.meta or {}
+    out = []
+    for key, code in (("missing_prices", "PRICES_FETCH_FAILED"), ("missing_filings", "FILINGS_FETCH_FAILED")):
+        bad = sorted(meta.get(key) or {})
+        if bad:
+            out.append(f"{code}: {len(bad)} ({', '.join(bad[:5])})")
+    return out
+
+
 def position_records(ctx: Context) -> dict[tuple[str, str], dict]:
     return {(r["position_id"], r["decision_day"]): r for r in _read(actions_path(ctx))}
 
@@ -133,6 +144,10 @@ def _decide_positions(ctx: Context, rec: Mapping[str, Any], panel: Panel, i: int
     nxt = clock.next_session(day)
     have = position_records(ctx)
     todo = [p for p in inputs_from_record(rec["shadow"]) if (p["signal_id"], day) not in have]
+    for p in todo:                                         # ESTIMATE_DOWN baseline: the last trigger of this position
+        last = [r for (pid, d), r in sorted(have.items(), key=lambda kv: kv[0][1])
+                if pid == p["signal_id"] and d < day and r.get("estimate")]
+        p["estimate_baseline"] = last[-1]["estimate"]["after"] if last else None
     if not todo:
         return {"positions": 0}
     prev = _prev_session(day)
@@ -187,7 +202,7 @@ def run(ctx: Context, target: str) -> dict[str, Any]:
             v1daily._missed(_v1(ctx), recorded[-1], day)
         panel = ctx.panel_for(day)
         prev = recorded[-1]["snapshot"] if recorded else book["warmup"]["snapshot"]
-        problems = readiness.check(panel, day, prev, required_etfs(ctx.cfg))
+        problems = readiness.check(panel, day, prev, required_etfs(ctx.cfg)) + fetch_problems(panel)
         fresh = ctx.regime_for(day)
         if not regime.complete(fresh.get(day)):
             problems.append(f"REGIME_NOT_READY: {day}")

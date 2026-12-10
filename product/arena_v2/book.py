@@ -25,6 +25,7 @@ CODE = sorted([*(p.relative_to(REPO).as_posix() for p in (REPO / "product" / "ar
                "scripts/harness-arena-v2.py",
                *(f"product/arena/{m}.py" for m in ("accounts", "clock", "daily", "llm", "package", "readiness"))])
 RESEARCH_TIERS = ("arena_candidate", "dev_qualified")
+GATE_VERSION = "harness-gate-v2"
 
 
 class BookError(RuntimeError):
@@ -47,14 +48,12 @@ def model_config_sha() -> str:
 
 def regime_rule() -> dict[str, Any]:
     from product.arena_v2 import regime
-    from product.harness_v2.data import REGIME_COLS
-    return {"columns": dict(REGIME_COLS), "builder": "product/arena_v2/regime.py",
-            "builder_sha256": sha_file("product/arena_v2/regime.py"),
-            "macro_script_sha256": sha_file("scripts/build-macro-panel.py"), "lag": regime.LAG}
+    return regime.rule()
 
 
 def rows_sha(rows: Mapping[str, Mapping[str, Any]]) -> str:
-    return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+    from product.arena_v2 import regime
+    return regime.rows_sha(rows)
 
 
 def forward_params(trial_id: str, entries: list[dict], spec: Mapping[str, Any], runs_dir: Path) -> dict[str, Any]:
@@ -86,8 +85,10 @@ def build_research_record(trial_id: str, *, entries: list[dict], spec: Mapping[s
     fwd = forward_params(trial_id, entries, spec, runs_dir)
     if fwd["tier"] not in RESEARCH_TIERS:
         raise BookError(f"NOT_A_CANDIDATE: {trial_id} tier {fwd['tier']}")
-    if spec.get("sleeve") == "C" and fwd["ablation_status"] != "ok":
-        raise BookError(f"ABLATION: {trial_id} ablation {fwd['ablation_status']}")
+    from product.harness_v2 import gatekeeper as g2        # the one selection rule (hardening H3, design v2-2 §5.6)
+    chosen = g2.research_candidates(entries, GATE_VERSION)
+    if chosen.get(str(spec.get("sleeve"))) != trial_id:
+        raise BookError(f"NOT_THE_RESEARCH_CANDIDATE: {trial_id}; the selection per sleeve is {chosen}")
     fa = frozen_at.astimezone(UTC)
     return {"book": f"research-{trial_id}", "kind": "research", "trial_id": trial_id, "sleeve": spec.get("sleeve"),
             "strategy_dir": strategy_dir, "spec_sha256": spec_sha, "plugin_sha256": plugin_sha, "forward": fwd,

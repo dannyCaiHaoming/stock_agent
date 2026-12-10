@@ -131,6 +131,7 @@ def finish(doc: dict) -> dict:
             "registry_lines": doc["registry"]["lines"], "promotions": doc.get("promotions"),
             "sleeves": len(doc["sleeves"]), "actions": sum(len(s.get("actions", [])) for s in doc["sleeves"]),
             "excluded": doc["excluded"], "warnings": doc["warnings"], "content_sha256": doc["content_sha256"],
+            "actions_sha256": doc.get("actions_sha256"),
             "files": [str((d / f).relative_to(REPO)) for f in ("action-list.md", "action-list.json")]}
 
 
@@ -157,24 +158,15 @@ def cmd_init_official(a, cfg) -> dict:
 
 
 def v2_env(now=None):
-    from product.arena_v2 import regime
-    from product.daily_v2 import binding as bd2, official as off2, run as run2
-    from product.harness import gatekeeper as g1
-    from product.harness_v2 import gatekeeper as g2
-    from product.harness_v2.runner import decider_factory
-    cfg = g2.load_config()
+    from product.daily_v2.env import production_env
+    return production_env(now)
 
-    def load(strategy_dir: str):
-        return g2.read_strategy(g2.strategy_dir(strategy_dir))
 
-    def cache(tid: str) -> Path:
-        return REPO / ".local" / "runs" / f"harness-daily-v2-official-{tid}"
-    nominal = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
-    return run2.Env(cfg=cfg, now=now or (lambda: datetime.now(UTC)), snapshot=bd2.trusted_snapshot,
-                    frozen_inputs=bd2.frozen_inputs, impl_sha=g2.impl_sha, load_strategy=load, pool=g1.dev_pool(),
-                    panel_for=lambda tid, d: off2.forward_panel(d, cfg, cache(tid) / "panels"),
-                    regime_for=lambda tid, d: regime.rows_through(d, cache(tid) / "regime"),
-                    decider_factory=decider_factory(True), nominal=nominal)
+def _receipt(out: Path) -> dict:
+    try:
+        return json.loads((out / "receipt.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 def cmd_run_v2(a) -> tuple[dict, int]:
@@ -184,11 +176,12 @@ def cmd_run_v2(a) -> tuple[dict, int]:
     doc, app = run2.run_day(env, day)
     out = REPO / ".local" / "runs" / "harness-daily-v2" / day
     return {"decision_day": doc["decision_day"], "exec_day": doc["exec_day"], "historical": doc["historical"],
-            "registry_lines": (doc.get("registry") or {}).get("lines"), "promotions": doc.get("promotions"),
+            "registry_lines": _receipt(out).get("registry_lines"), "promotions": doc.get("promotions"),
             "sleeves": len(doc["sleeves"]), "actions": sum(len(s.get("actions", [])) for s in doc["sleeves"]),
             "excluded": doc["excluded"], "warnings": doc["warnings"], "content_sha256": doc["content_sha256"],
+            "actions_sha256": doc.get("actions_sha256"),
             "appendix_sha256": app.get("appendix_sha256"), "appendix_error": app.get("error"),
-            "files": [str((out / f).relative_to(REPO)) for f in ("action-list.md", "action-list.json",
+            "files": [str((out / f).relative_to(REPO)) for f in ("action-list.md", "action-list.json", "receipt.json",
                                                                  "research-appendix.md", "research-appendix.json")]}, \
         (1 if doc.get("untrusted") or any(w.startswith("RUN_FAILED") for w in doc["warnings"]) else 0)
 
@@ -203,10 +196,11 @@ def cmd_init_official_v2(a) -> dict:
     b = next((x for x in binds if x["trial_id"] == a.trial), None)
     if b is None:
         raise SystemExit(f"NOT_PROMOTED: {a.trial} has no valid current v2 promotion ({excluded})")
-    book, _, probs = off2.ensure_book(b, env.cfg, ledger_dir=env.arena_dir / f"official-{a.trial}",
-                                      impl_sha=env.impl_sha(), code=env.code(), pool=env.pool,
-                                      panel_for=lambda d: env.panel_for(a.trial, d),
-                                      regime_for=lambda d: env.regime_for(a.trial, d))
+    with off2.ledger_lock(env.lock_dir, a.trial):
+        book, _, probs = off2.ensure_book(b, env.cfg, ledger_dir=env.arena_dir / f"official-{a.trial}",
+                                          tape_dir=env.tape_root / a.trial, impl_sha=env.impl_sha(), code=env.code(),
+                                          pool=env.pool, panel_for=lambda d: env.panel_for(a.trial, d),
+                                          regime_for=lambda d: env.regime_for(a.trial, d))
     if probs:
         raise SystemExit("; ".join(probs))
     return {k: book[k] for k in ("trial_id", "promotion_seq", "forward_start", "params")}
