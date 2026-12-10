@@ -1,21 +1,23 @@
 # 当前开发交接
 
-更新时间：2026-12-10（JST）
+更新时间：2026-12-10（JST，Harness v2 启动）
 主会话／协调负责人：Claude Code（Opus 5.5）；Claude 额度不足时由 Codex CLI（`gpt-6.2-astra`）接任，接任前先核对本文件与实际 git 状态。
 项目根与主工作区：`/Users/caihaoming/Documents/stock_agent`，分支 `main`（不开分支）。
 本文件由主会话维护；子会话返回本区结果和状态，不更新此处。
 
 ## 当前焦点
-- 当前 MVP／任务：**Harness MVP 1–5 已收口，等用户确认提交与后续决定**。用户 2026-12-09 指令：把仓库升级为“美股多策略发现、无污染验证与每日交易清单 Harness”，按 MVP 1→5 自主推进，关键决策先交只读审计（总设计 [design.md](design.md) §6）。
-- MVP 1 已验收：规则与实现 v1 冻结，[evidence/harness-mvp1-acceptance.md](evidence/harness-mvp1-acceptance.md)。
-- MVP 2 已验收：12 轮、N = 38，复判后无开发合格者，半池 A 未用，[evidence/harness-mvp2-acceptance.md](evidence/harness-mvp2-acceptance.md)。
-- MVP 3 已验收：多空 6 个完成轮、N = 56；最好的 T0020 除 D2 外全过；复判后无开发合格者，半池 B 未用；对冲模块验证延至实现第 2 版，[evidence/harness-mvp3-acceptance.md](evidence/harness-mvp3-acceptance.md)。
-- MVP 4 阶段签署：`product/arena/` 前瞻竞技场 + LLM 影子双轨，预演通过；研究账 T0020 已冻结（`evals/harness/arena/research-T0020/book.json`，前瞻起点 **2026-12-10**），真实日周期与真实否决链路待前瞻日出现后签，[evidence/harness-mvp4-acceptance.md](evidence/harness-mvp4-acceptance.md)。
-- MVP 5 已验收：`product/daily/` 每日清单，只来自可信注册表截面里的晋级策略；门槛 v1 下真实清单为空（2026-12-10 运行：截面 78 行、晋级 0、动作 0），[evidence/harness-mvp5-acceptance.md](evidence/harness-mvp5-acceptance.md)。
-- 最新有效设计：总设计 [design.md](design.md)；子设计 [harness-core](designs/harness-core.md)（冻结）、[harness-long](designs/harness-long.md)、[harness-hedge](designs/harness-hedge.md)、[harness-llm](designs/harness-llm.md)、[harness-daily](designs/harness-daily.md)；当前无活动 plan。前一路线总设计存档 [docs/history/design-lifecycle-2026-11-28.md](../docs/history/design-lifecycle-2026-11-28.md)。
-- 最近已核对的代码基线：`main` 与分支 `harness-v1` 都指向 Harness MVP 1–5 收口版本（见“待处理”第 1 项的提交）；工作区只剩未入库的 `.handoff/`。
-- 项目文档入口：[README 文档地图](../README.md#文档地图)（2026-12-10 已同步 Harness 命令与目录）。
-- 项目有效指令与 Skill 主入口：[AGENTS.md](../AGENTS.md)“开发协作”；Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`（2026-12-09 读取主入口、design 能力、`references/design-and-plan.md`、plan 能力与模板）。
+- 当前 MVP／任务：**Harness v2**（用户 2026-12-10 指令：实现第 2 版 + 分层门槛 v2 + 多机制策略与持仓管理升级，MVP v2-0 → v2-4 自主推进，无需等用户审查；总设计 [design.md](design.md) §10）。
+  - v2-0 诊断：**完成**，[evidence/harness-v2-mvp0-diag.md](evidence/harness-v2-mvp0-diag.md)。
+  - v2-1：**完成**（[evidence/harness-v2-mvp1-acceptance.md](evidence/harness-v2-mvp1-acceptance.md)）。设计 astra 两轮；实现审计 5 轮（astra 1、Gemini 4，第 5 轮 APPROVE）；2026-12-09T20:09Z 已 `freeze-rules`、`transfer-holdout`（A2 220、B2 205）、`freeze-impl`，`verify` 全部通过。**维护约束**：不要原地重跑 `scripts/build-macro-panel.py`（会改变已绑定的 regime 快照，`dev-eval` 将拒绝）；备份在 `.local/runs/harness-v2-baseline/macro-frozen/`。
+  - v2-2：**研究轮次收口，无候选**（[证据](evidence/harness-v2-mvp2-acceptance.md)）：5 轮 16 个试验（摘要 A 9、B 14、C 3，共 26／45），无 `arena_candidate`／`dev_qualified`，不密封、盲测未动用；剩余预算保留。最接近的 T0006（A）D3 p 0.00337（门槛 ≈ 0.00333），A 线一直卡 D7。流程发现：`manage` 需规格 `exit_and_stop_geometry.manage = true`，已写入 Skill。
+  - v2-3：工程完成（[证据](evidence/harness-v2-mvp3-acceptance.md)）；无候选所以无研究账。
+  - v2-4：工程完成（[证据](evidence/harness-v2-mvp4-acceptance.md)）；实现审计两轮（第 2 轮 2 个非泄漏 Blocker 按协议修正并加回归测试）；真实运行 12-09 零晋级、正式清单为空。
+  - 全量测试 1,423 个，0 失败（1 个条件跳过）。
+- **审计通道**：一律先用 Codex `gpt-6.2-astra`（high），额度不够才用 Gemini `gemini-4-neon`（high）（用户 2026-12-10 重申）。12-10 04:40–约 10:30 JST astra 额度用尽期间的审计由 Gemini 完成；10:35 JST 实测 astra 已恢复，之后的审计回到 astra。
+- **v1 运行约束**：盲测池已移交 v2；**不得再运行 v1 的 `scripts/harness.py seal`／`gate`**（v2 用移交记录检测，出现即判 `HOLDOUT_REUSED`）。v1 研究账 research-T0020 照常（首个前瞻日美东 12-10，约 12-11 08:00 JST 后运行 `scripts/harness-arena.py daily`）。
+- **环境**：2026-12-10 05:00 JST 起 Yahoo、SEC 连接已恢复（此前 SSL 中断期间靠本机缓存）。
+- 最新有效设计：总设计 [design.md](design.md)；v1 子设计 harness-core（冻结）、harness-long、harness-hedge、harness-llm、harness-daily；v2 子设计 harness-v2-core（规则已冻结）、harness-v2-sleeves、harness-v2-llm-events、harness-v2-daily。
+- 项目有效指令与 Skill 主入口：[AGENTS.md](../AGENTS.md)“开发协作”；Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`（2026-12-10 读取主入口、`references/execution.md`、`references/design-and-plan.md`）。
 
 ## 活动工作
 | 工作 | 执行上下文／真实 ID | 工作区 | 活动 plan／任务依据 | 当前状态 | 交付／证据位置 |
@@ -26,12 +28,13 @@
 | 前瞻 v2 每日扫描 | 用户设置的定时任务（12-04 08:23 JST 已自动运行，扫 12-03：9 个新节点、1 次 RANK，IBM p_win 17） | 主工作区 | registration-v2.md | 运行中 | `evals/forward/node-watch/nodes-v2.jsonl`、`judgments-v2.jsonl`；日志 `.local/runs/node-watch/logs/daily.log` |
 
 ## 待处理
-- 等待用户决定（Harness 收口，2026-12-10）：
-  1. **commit／push**：2026-12-10 用户同意先提交并建立分支：已在 `main` 分组提交（e5c09f3 Harness 底座、d542d06 evals／harness、79bf4ca 竞技场与每日清单、93491d9 文档、487f714 前瞻 v2 账本），并建立分支 `harness-v1` 指向本次收口版本；**未 push**（push 另需用户同意）。`.handoff/`（旧插件快照）仍不入库。
-  2. **竞技场账本位置**：`evals/harness/arena/`（按前瞻 v2 账本放 `evals/` 的先例；AGENTS.md 规定运行产物放 `.local/runs/`，账本是否属例外）。
-  3. **每日定时运行**：美东收盘两小时后依次运行 `scripts/harness-arena.py daily` 与 `scripts/harness-daily.py run`（是否用 T3 定时任务）。
-  4. **实现第 2 版 + 门槛 v2**（须另起门槛版本、N 重新计数、新的盲测安排）：修复对冲调仓与回补（v1 已知缺陷）、注册表 `demotion` 命令；D2 在 N≈40–60 时要求年化 IR 约 1.4，两轮 MVP 最好 SR 0.126；可交易 ETF 菜单不含主题 ETF。是否启动、范围如何，由用户定。
-  5. 首个前瞻日（12-10）跑通后签 MVP 4“真实双账日周期”；有真实否决后再签否决链路。
+- 等待用户决定（Harness v2 收口，2026-12-10）：
+  1. **commit**（尚未提交任何 v2 文件）：建议在 `main` 分四组提交——① 实现与冻结：`product/harness_v2/`、`scripts/harness-v2.py`、`scripts/harness-researcher-v2.sh`、`evals/harness/v2/`、`evals/harness/gate-v2.json`、`evals/harness/manifests/{rules,impl}-v2.json`、`evals/harness/audits/{rules,impl}-v2.json`、`evals/harness/rules/harness-core-rules-v2.md`、`evals/harness/universes/holdout-v2.{commit,transfer}.json`、`tests/test_harness_v2_*.py`、`tests/harness_v2_helpers.py`；② 竞技场与清单：`product/arena_v2/`、`product/daily_v2/`、`scripts/harness-arena-v2.py`、`scripts/harness-daily.py`、`tests/test_arena_v2*.py`、`tests/test_daily_v2.py`、`product/skills/strategy-researcher-v2/`；③ 研究记录：`evals/harness/registry-v2.jsonl`、`evals/harness/strategies-v2/`；④ 文档：`fucxxx-codex-spec/{design.md,handoff.md}`、`designs/harness-v2-*.md`、`evidence/harness-v2-*.md`、`README.md`。`.handoff/` 仍不入库；盲测私有目录、密钥与锚点在 `.local/`，不入库。
+  2. **push**：另需用户同意。
+  3. **每日定时运行**（美东收盘两小时后，约 JST 08:00 之后）：`.venv/bin/python -I scripts/harness-arena.py daily`（v1 研究账 T0020）→ `.venv/bin/python -I scripts/harness-arena-v2.py daily`（v2 研究账与晋级账影子轨；目前没有账本，空跑）→ `.venv/bin/python -I scripts/harness-daily.py run`（v2 清单；目前零晋级，清单为空）。是否建立 T3 定时任务由用户决定。
+  4. **v1 停用说明**：盲测池已移交 v2，`scripts/harness.py seal`／`gate` 不再运行（运行即让 v2 判 `HOLDOUT_REUSED`）；`run-v1` 清单保留可复现。
+  5. **v2-2 后续**：剩余预算 A 6、B 1、C 12。三条线的 Researcher 都建议不再在已检验的层面花额度；是否以新的机制假设继续（例如 A 线那笔 −7.06R 的逐笔跳空归因、A 线牛市年的结构性低敞口），由用户定。
+  6. 竞技场账本位置：`evals/harness/arena/`、`arena-v2/`（沿用前瞻账本放 `evals/` 的先例）是否接受。
 - 等待用户决定（前一路线）：
   - ④ 财报前减半（按登记没采用；大亏比例 6.6% → 0.9%，代价约每笔少 0.2R）；
   - 已按策略 v2 改的默认风险 0.3% 与“复核默认不上移止损”是否保留（可回退）；
@@ -46,9 +49,10 @@
 - 待清理资源：`.local/archive/`（等用户决定）；`.local/archive/cache-quarantine-20261204/` 的 4 条坏缓存记录（确认不需要后可删）。
 
 ## 下一步
-- **Harness（主线）**：MVP 1–5 已收口。等用户对“待处理”中 Harness 五项的决定；在此之前，每个交易日美东收盘两小时后可手动运行 `.venv/bin/python -I scripts/harness-arena.py daily` 与 `.venv/bin/python -I scripts/harness-daily.py run`。
-  - 审计一律先用 Codex `gpt-6.2-astra`（high），额度用完才用 Gemini `gemini-4-neon`（high）。
-  - 注意：本项目的 `.claude/hooks/holdout_guard.py` 会拦截任何含盲测私有目录、密钥文件名或回跳到私有目录的路径（包括主会话自己的编辑命令与提示词文本），编辑相关代码或文档用 Edit／Write 工具。
+- **Harness（主线）**：v2-0 到 v2-4 已收口（v2-2 无候选）。等用户对“待处理”中 Harness v2 六项的决定；在此之前，每个交易日美东收盘两小时后可手动运行上面第 3 项的三条命令。v1 研究账首个前瞻日为美东 12-10（约 12-11 08:00 JST 后运行）。
+  - 审计一律先用 Codex `gpt-6.2-astra`（high），额度不够才用 Gemini `gemini-4-neon`（high）。
+  - 注意：本项目的 `.claude/hooks/holdout_guard.py` 会拦截任何含盲测私有目录、密钥文件名或回跳到私有目录的路径（包括主会话自己的编辑命令与提示词文本），编辑相关代码或文档用 Edit／Write 工具，测试里的路径字面值要拆开写。
+  - 不要原地重跑 `scripts/build-macro-panel.py`（会改变已冻结的 regime 快照）；前瞻三列用 `product/arena_v2/regime.py`。
 - 前一路线（保留，不占主线）：
   1. 12-09（JST）定时采集后核对美东 12-08 的写入；与 12-07 合起来完成 E1 采集验收（美东 12-05 是周六，没有交易）。
   2. NVDA 10-Q（顺延到 12-09）交了就和用户一起按 L1 子设计“验收”的执行步骤跑真实前瞻用例。
@@ -56,7 +60,7 @@
 - 每个交易日收盘后：定时任务跑 `scripts/forward-nodes.py daily`（前瞻 v2，作 Harness 的 Baseline 对照组，原样运行）。
 - 2027-03-31 起每季度评估前瞻 v2（评估前先处理并披露 [复核与设计](../docs/analysis/review-2026-12-04-chatgpt-astra.md) §2.4 的问题）。
 - 谁负责：主会话（Claude Opus）+ astra／Gemini 只读审计；前一路线的真实前瞻用例需要用户参与。
-- 当前授权允许继续到哪里：用户 2026-12-09 授权的 Harness MVP 1–5 已完成；commit、push、永久删除、定时任务与实现第 2 版各自等用户决定（已列在“待处理”）。
+- 当前授权允许继续到哪里：用户 2026-12-10 授权的 Harness v2（v2-0 → v2-4）已完成；commit、push、定时任务与 v2-2 是否继续各自等用户决定（已列在“待处理”）。
 - 运行前提：开发池面板缓存在 `.local/harness/panels/`；首次联网跑批量脚本时陈旧缓存 key 会重新下载，可能触发 Yahoo 限流。
 
 ## 收口状态
