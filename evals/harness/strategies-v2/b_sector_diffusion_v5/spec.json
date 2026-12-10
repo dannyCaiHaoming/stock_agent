@@ -1,0 +1,63 @@
+{
+  "spec_version": "strategy_spec/v2",
+  "strategy_id": "b_sector_diffusion",
+  "family": "b-sector-diffusion",
+  "version": 5,
+  "sleeve": "B",
+  "mechanism_class": "sector_leadership_diffusion",
+  "mechanism_hypothesis": {
+    "mechanism": "机构资金配置到一个板块时，先表现为板块 ETF 相对 SPY 的强弱，再分批向板块内个股扩散；扩散最集中在板块领涨刚刚确立的阶段。只在板块 rs60 排名刚刚进入前 top_k（fresh_lag 个交易日前尚不在前 top_k）时，买入板块内相对板块 ETF 比率新高且成交额扩张的个股。扩散的右尾靠长持有：个股收盘 MFE 达到 +2R 之后，追随的资金仍在加仓，持有至价格自最佳收盘回吐 trail_giveback_R 才说明追入需求耗尽；亏损仓位只靠初始止损。",
+    "mechanism_class": "sector_leadership_diffusion",
+    "economic_rationale": "开发期归因：T0005 中持满 120 日的 71 笔平均 +4.57R（MFE 6.34R），而板块排名离场（T0010）把平均持有压到 22.9 日并截断右尾（平均 R 0.66→0.11）。故不用板块排名离场；只对已确认的赢家（MFE≥2R）放宽保护以减少回吐，亏损仓位保持初始止损不变。板块排名在 11 个板块的边界上抖动，并不可靠地携带“资金撤离”的信息。",
+    "expected_regime": "存在板块轮动、主线切换的行情；主线长期不变或全市场同涨同跌时，新进入领涨的事件稀少，策略应当少交易。",
+    "who_is_wrong": "板块内二线与滞后个股的持有人和卖方覆盖：板块刚转强时，对个股的盈利预期与仓位尚未随之上调。",
+    "why_mispriced": "板块 ETF 相对 SPY 的强弱先出现，板块内个股的再定价靠基金逐只建仓扩散；领涨刚确立时个股层面的资金流入刚起步，个股相对板块 ETF 比率新高加成交额扩张说明资金已经开始选这只股票。",
+    "why_not_arbitraged": "配置资金体量大、必须分批建仓；个股层面的扩散需要承担个股特有风险和持有期，容量与波动让套利者无法一次性吃掉。",
+    "falsifiers": [
+      "板块刚进入前 top_k 之后 20 个交易日，板块内个股相对板块 ETF 的平均超额不高于持续领涨板块内同条件个股：说明‘刚进入’没有比‘持续领涨’更早",
+      "成交额扩张分组与未扩张分组的后续超额无差别：说明成交额条件没有承载信息",
+      "启用追踪后，MFE≥2R 仓位的最终平均 R 不高于 T0005 的 +3.74R：追踪只是截断右尾而没有减少回吐",
+      "平均持有期明显短于 T0005 的 49 日且 120 日到期赢家大量被追踪止损提前带走：宽幅追踪仍在切掉右尾"
+    ]
+  },
+  "signal_inputs": [
+    {"name": "sector_rs60_fresh_entry", "definition": "11 只 SPDR 按 rs60（相对 SPY 的 60 日总收益差）排名：今天在前 top_k，且 fresh_lag 个交易日前不在前 top_k", "source": "market_state(lag=0 与 lag=fresh_lag).themes[SPDR].rs60", "mechanism_link": "同一个 rs60 排名在两个时点的变化，识别板块领涨刚刚确立（配置转向的起点），而不是长期领涨后的拥挤阶段；仍为单一回看周期 rs60"},
+    {"name": "stock_to_sector_ratio_high", "definition": "个股收盘 ÷ 所属板块 ETF 收盘的比率，当日不低于此前 ratio_days 日最大值", "source": "个股收盘 ÷ 所属板块 ETF 收盘的 ratio_days 日新高", "mechanism_link": "个股在板块内部开始跑赢，说明资金在板块内选股而非只买板块 beta"},
+    {"name": "dollar_volume_expansion", "definition": "个股近 dv_short 日平均成交额 ÷ 近 dv_long 日平均成交额，大于 dv_min", "source": "个股 20 日均成交额 ÷ 120 日均成交额", "mechanism_link": "成交额扩张说明有新增大资金参与，而不是缩量上涨"}
+  ],
+  "entry_mechanism": {"description": "每个交易日收盘：所属 SPDR 板块 rs60 今天位于前 top_k 且 fresh_lag 个交易日前不在前 top_k，且个股收盘/板块 ETF 收盘创 ratio_days 日新高，且 20/120 日成交额比 > dv_min，次日开盘买入；按成交额比排队。"},
+  "exit_and_stop_geometry": {
+    "initial_stop": "入场前收盘价下方 stop_sigmas 倍 sigma_days 日波动率；收盘 MFE 达 trail_trigger_R 后，止损追踪最佳收盘下方 trail_giveback_R（只上移）；无板块排名离场，上限 120 日。",
+    "stop_mode": "intraday",
+    "max_hold_sessions": 120,
+    "manage": true
+  },
+  "position_and_hedge_policy": {
+    "direction": "long",
+    "risk_per_trade": 0.005,
+    "max_position_weight": 0.1,
+    "long_cap": 1.0,
+    "short_cap": 0.0,
+    "gross_cap": 1.0,
+    "net_range": [0.0, 1.0],
+    "long_slots": 10,
+    "short_slots": 0,
+    "max_per_sector_long": 3,
+    "max_per_sector_short": 1,
+    "hedge": null
+  },
+  "universe_scope": {"etf_trades": false, "min_price": 5, "min_adv_usd": 20000000, "min_history": 260},
+  "param_budget": {
+    "free_params": {"fresh_lag": {"grid": [10, 20], "justification": "‘刚进入’的判定窗口：两周、一个月前不在前 top_k；T0005 开发期各年选中 20（2025 为 10），40 档未被选中，故网格缩为 2 档"}},
+    "fixed_params": {
+      "ratio_days": {"value": 120, "justification": "v1 网格 60/120/250 的中间档（半年），不再扫描；同时作为成交额扩张的长期基线窗口（取代原 dv_long=120，数值不变，仅为满足固定参数 ≤ 8）"},
+      "top_k": {"value": 3, "justification": "11 个板块里前 3 名约四分之一，代表明确领涨而非普遍上涨（同 v1）"},
+      "dv_min": {"value": 1.2, "justification": "20 日均成交额比 120 日均高 20%，表示明显放量，固定值不调（同 v1）"},
+      "dv_short": {"value": 20, "justification": "20 个交易日约一个月，与资金扩散的月度节奏对应（同 v1）"},
+      "sigma_days": {"value": 20, "justification": "波动率估计窗口取 20 个交易日，约一个月，用于标定止损距离（同 v1）"},
+      "stop_sigmas": {"value": 3.0, "justification": "3 倍日波动率给趋势留出噪声空间，同时限制单笔亏损（同 v1）"},
+      "trail_trigger_R": {"value": 2, "justification": "仅对已确认赢家启用保护；开发期 MFE≥2R 仓位最终平均 +3.74R；之前的仓位保持初始止损（触发点同 A 线 T0006）"},
+      "trail_giveback_R": {"value": 3.0, "justification": "宽幅回吐：宽于 A 线的 2.5R，给 120 日持有赢家（平均 MFE 6.34R）留出空间；固定值，不扫描"}
+    }
+  }
+}

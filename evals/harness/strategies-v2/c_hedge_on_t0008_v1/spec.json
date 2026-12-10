@@ -1,0 +1,52 @@
+{
+  "spec_version": "strategy_spec/v2",
+  "sleeve": "C",
+  "strategy_id": "c_hedge_on_t0008",
+  "version": 1,
+  "family": "earnings_leaders",
+  "base_trial": "T0008",
+  "mechanism_hypothesis": {
+    "mechanism": "Earnings-leading long positions are high-beta growth exposure. When the market's risk state deteriorates (VIX term structure inverted, credit weakening versus Treasuries, breadth below half), forced de-grossing and risk-budget cuts by allocators hit exactly these crowded leaders, so the long book's beta drag is largest then. The hedge shorts a broad index ETF only in that state, removing market beta while keeping the stock-specific earnings repricing. Hedging only when at least two of three independent dimensions agree avoids paying carry and slippage in calm trends where the long book earns its return.",
+    "economic_rationale": "Base trial T0008 passes D6 and has a trailing protection that works, but 2021 and 2025 lose to SPY and drawdown is 31%. The hedge targets drawdown in risk-off states without changing entry or manage; thresholds are fixed by the sleeve rules, not tuned. The weight is a single prior of 0.3 of equity (about a third of the long book's average 0.5-0.9 gross), not selected from results.",
+    "mechanism_class": "risk_regime_hedge",
+    "falsifiers": [
+      "Shadow-hedge ablation shows no improvement in max drawdown versus the unhedged base.",
+      "Bear-year (2022) excess does not improve more than other years: the hedge is not working through the risk regime.",
+      "Hedge cost (carry, slippage, whipsaw on/off switching) exceeds the hedge PnL over 2020-2025."
+    ],
+    "expected_regime": "Risk-off or volatile drawdown phases; costs a little in V-shaped recoveries where the signals lag."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.015, "long_slots": 16, "short_slots": 0,
+    "max_per_sector_long": 6, "max_per_sector_short": 1,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": {"instruments": ["SPY"], "max_ratio": 0.3, "rebalance_band": 0.05}
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v5: larger excess reaction means larger revision"},
+      "trail_giveback_R": {"value": 3.0, "justification": "unchanged from T0008 (base trial)"},
+      "hedge_etf": {"value": "SPY", "justification": "the broadest, most liquid index hedge; the long book is diversified across sectors so a broad index matches its beta better than QQQ/IWM"},
+      "hedge_weight": {"value": 0.3, "justification": "prior of about one third of equity: a partial beta offset against an average long gross of 0.5-0.9, leaving the book net long; not selected from results"},
+      "hedge_min_dims": {"value": 2, "justification": "sleeve rule: at least two of the three independent risk dimensions (vix_term > 1, credit_chg20 < 0, breadth < 0.5) must hold; missing counts as not holding"}
+    },
+    "free_params": {}
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

@@ -1,0 +1,47 @@
+{
+  "spec_version": "strategy_spec/v2",
+  "sleeve": "A",
+  "strategy_id": "a_earnings_leaders",
+  "version": 7,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive earnings reaction versus the sector ETF signals an upward expectation revision; analysts and institutions update models and positions over several sessions. v7 redefines 'leader': instead of requiring the issuer's sector ETF to rank among the top sectors versus SPY (a sector-level flow label that in 2021/2022 pointed at rotations such as XLE/XLU/XLP where the book captured few events: SECTOR_CAPTURE_LOW), the issuer itself must already have been outperforming its own sector ETF over the quarter before the earnings window. Holders who already chose this stock over its peers are the funded bid that confirms the revision; a first-time reaction from a stock that was lagging its sector is more often a relief bounce that fades. Once a position is at least 2R in profit the right tail is held with a wide trailing stop (unchanged from T0008).",
+    "economic_rationale": "Mechanism-layer replacement, not an added filter: the sector top_k gate (sector vs SPY) is removed and replaced by stock-vs-own-sector leadership measured at the pre-earnings close P, so it does not overlap with the reaction itself. Parent is T0008 rather than T0006 because T0008 passes D6 (no -7R single event), so a D6 swing cannot confound the entry change. Targets 2021/2025 SECTOR_CAPTURE_LOW, D7 year concentration and the D3 selection gain. One fixed 60-session window, the same horizon as the replaced sector window; no grid.",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "2021 and 2025 excess stay negative and SECTOR_CAPTURE_LOW persists: the sector-level gate was not the cause.",
+      "Stock trades fall below 8 per year or D9 fails: stock-level leadership around earnings is too rare.",
+      "D3 paired gain does not improve versus T0008 (p 0.0079): leadership versus own sector adds no selection value beyond the reaction.",
+      "Best-year share (D7) stays above 50%: the edge is still the 2020 regime."
+    ],
+    "expected_regime": "Stocks with persistent relative strength inside their sector keep being re-rated on good prints; weak when stock-level leadership reverses abruptly."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "stock_rs_vs_own_sector", "definition": "issuer return over stock_rs_window sessions ending at the pre-earnings close P minus its sector ETF's return over the same window; must be > 0", "mechanism_link": "identifies stocks holders already prefer to peers, so the revision meets a funded bid specific to the issuer"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.015, "long_slots": 16, "short_slots": 0,
+    "max_per_sector_long": 6, "max_per_sector_short": 1,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged: larger excess reaction means larger revision"},
+      "stock_rs_window": {"value": 60, "justification": "about one quarter, same horizon as the replaced sector window; fixed, not searched"},
+      "trail_giveback_R": {"value": 3.0, "justification": "inherited from T0008 unchanged"}
+    },
+    "free_params": {}
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

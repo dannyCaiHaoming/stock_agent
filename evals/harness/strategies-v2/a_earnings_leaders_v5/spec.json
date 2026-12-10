@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v2",
+  "sleeve": "A",
+  "strategy_id": "a_earnings_leaders",
+  "version": 5,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive earnings reaction versus the sector ETF signals an upward expectation revision; analysts and institutions update models and positions over several sessions. When the issuer sits in a sector that is currently leading SPY, allocators already overweight the theme and have a funded bid for confirmed earners, so the repricing is bigger and lasts longer than in a lagging sector. The bigger the first-day excess reaction, the bigger the revision that slower holders still have to chase. Once a position is at least 2R in profit the revision has been confirmed by the tape; slower holders keep buying while the trend continues, so the right tail should be held until the price gives back a large part of the gain, which signals that the chasing demand has run out.",
+    "economic_rationale": "Built on T0006 (trailing stop 2.5R). The only change is max_position_weight 0.20 -> 0.08. Earnings-repricing stocks can gap through any stop (the reaction itself is a gap), and a gap loss is weight x gap size regardless of stop distance, so a stop-distance-based risk budget does not bound it; only a per-name weight cap does. T0006's worst trade lost 7.11% of equity (-7.06R), above the 4% D6 limit. With weight capped at w, a 4% loss limit survives a gap of 4%/w: 0.08 tolerates a 50% single-name gap, which is beyond ordinary large earnings gaps, while 0.20 only tolerates 20%. Chosen over cutting risk_per_trade because risk_per_trade scales every position, including wide-stop positions whose weight is already small, and therefore shrinks the right tail everywhere; the weight cap only binds on tight-stop positions where the sizing formula produces a large weight. Cost: those tight-stop winners are held smaller.",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "Worst single-trade loss stays above 4% of equity: the tail is not governed by the weight cap (e.g. sizing was already below the cap).",
+      "Mean R or D5 payoff falls clearly versus T0006: the cap binds on the right-tail winners rather than on the gap losers.",
+      "Average gross exposure falls sharply (below about 0.6 in 2023-2025) and annual excess drops in trend years: the cap starves the strategy of exposure.",
+      "D3 falls versus T0006: the cap changes slot and cash paths more than it manages tail loss."
+    ],
+    "expected_regime": "All regimes; matters when a held name gaps far through its stop on bad news."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.015, "long_slots": 16, "short_slots": 0,
+    "max_per_sector_long": 6, "max_per_sector_short": 1,
+    "max_position_weight": 0.08, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v5: larger excess reaction means larger revision"},
+      "trail_giveback_R": {"value": 2.5, "justification": "unchanged from T0006: the +2R trigger is fixed in code; the trail sits a bit below the 2.89R average giveback of +2R positions"}
+    },
+    "free_params": {}
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

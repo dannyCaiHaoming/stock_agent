@@ -1,0 +1,48 @@
+{
+  "spec_version": "strategy_spec/v2",
+  "sleeve": "A",
+  "strategy_id": "a_earnings_leaders",
+  "version": 6,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive earnings reaction versus the sector ETF signals an upward expectation revision; analysts and institutions update models and positions over several sessions. When the issuer sits in a sector that is currently leading SPY, allocators already overweight the theme and have a funded bid for confirmed earners, so the repricing is bigger and lasts longer than in a lagging sector. The bigger the first-day excess reaction, the bigger the revision that slower holders still have to chase. Once a position is at least 2R in profit the revision has been confirmed by the tape; slower holders keep buying while the trend continues, so the right tail should be held until the price gives back a large part of the gain, which signals that the chasing demand has run out.",
+    "economic_rationale": "Robustness check, not tuning: built on T0006 and changing only trail_giveback_R from 2.5 to 3.0 to see whether the T0006 result depends on 2.5R being a lucky value. The 2.5R was set from the 2.89R average giveback of +2R positions without a grid; 3.0R sits at about that average. If the conclusions (drawdown, 2023/2025 gain, D6 tail) hold at 3.0R the trailing mechanism is robust; if they flip, 2.5R was coincidental. The result will not be used to pick the better of the two values.",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "Max drawdown or the 2023/2025 improvement over T0004 disappears at 3.0R: the benefit of T0006 was specific to 2.5R.",
+      "D5 payoff and mean R move in the opposite direction from what a looser trail implies (looser trail should keep more right tail and give back more).",
+      "STOP_WHIPSAW share does not fall versus T0006: whipsaw is not driven by trail tightness."
+    ],
+    "expected_regime": "Trend-continuation after earnings in leading sectors; weak when winners retrace 3R and then resume."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.015, "long_slots": 16, "short_slots": 0,
+    "max_per_sector_long": 6, "max_per_sector_short": 1,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v5: larger excess reaction means larger revision"},
+      "trail_giveback_R": {"value": 3.0, "justification": "robustness check only: T0006 used 2.5R; 3.0R is roughly the 2.89R average giveback of +2R positions. Not chosen as a better value."}
+    },
+    "free_params": {}
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

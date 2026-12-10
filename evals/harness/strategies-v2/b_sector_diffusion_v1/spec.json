@@ -1,0 +1,60 @@
+{
+  "spec_version": "strategy_spec/v2",
+  "strategy_id": "b_sector_diffusion",
+  "family": "b-sector-diffusion",
+  "version": 1,
+  "sleeve": "B",
+  "mechanism_class": "sector_leadership_diffusion",
+  "mechanism_hypothesis": {
+    "mechanism": "机构资金配置到一个板块时，先表现为板块 ETF 相对 SPY 的强弱，再分批向板块内个股扩散；领涨板块里刚刚创出相对板块 ETF 强弱比率新高且成交额扩张的个股，是资金扩散的下一站，而价格尚未完全反映后续建仓。",
+    "economic_rationale": "大型配置资金必须分批建仓以避免冲击，个股层面的资金流入滞后于板块 ETF 数周到数月；套利者不能一次性吃掉这段扩散，因为要承担个股特有风险与持有期。",
+    "expected_regime": "存在持续的板块轮动与主线行情（风险偏好正常、板块间强弱分化明显）；全市场同涨同跌或剧烈去杠杆时失效。",
+    "mechanism_class": "sector_leadership_diffusion",
+    "who_is_wrong": "板块内二线与滞后个股的持有人和卖方覆盖：机构自上而下配置一个板块是分批进行的，先买 ETF 与龙头，个股层面的资金流入滞后数周到数月。",
+    "why_mispriced": "板块 ETF 相对 SPY 的强弱先出现，板块内个股的再定价靠基金逐只建仓扩散；个股相对板块 ETF 的比率创新高、同时成交额扩张，说明资金已经开始选这只股票，而不是只被板块 beta 抬升。",
+    "why_not_arbitraged": "配置资金体量大、必须分批建仓以避免冲击；个股层面的扩散需要承担个股特有风险和持有期，容量与波动让套利者无法一次性吃掉。",
+    "falsifiers": [
+      "板块 rs60 排名跌出前 exit_k 名（资金配置撤出）：策略离场，若此类离场后个股仍然继续上涨说明扩散并不依赖板块排名",
+      "比率新高之后 20 个交易日内相对板块 ETF 的平均超额为负：说明比率新高只是噪声而非资金扩散",
+      "成交额扩张分组与未扩张分组的后续超额无差别：说明成交额条件没有承载信息"
+    ]
+  },
+  "signal_inputs": [
+    {"name": "sector_rs60_rank", "definition": "11 只 SPDR 按 rs60（相对 SPY 的 60 日总收益差）排名，取前 top_k", "source": "market_state().themes[SPDR].rs60", "mechanism_link": "板块相对 SPY 的 60 日强弱排名前 top_k，代表机构配置已经流向该板块（单一回看周期）"},
+    {"name": "stock_to_sector_ratio_high", "definition": "个股收盘 ÷ 所属板块 ETF 收盘的比率，当日不低于此前 ratio_days 日最大值", "source": "个股收盘 ÷ 所属板块 ETF 收盘的 ratio_days 日新高", "mechanism_link": "个股在板块内部开始跑赢，说明资金在板块内选股而非只买板块 beta"},
+    {"name": "dollar_volume_expansion", "definition": "个股近 dv_short 日平均成交额 ÷ 近 dv_long 日平均成交额，大于 dv_min", "source": "个股 20 日均成交额 ÷ 120 日均成交额", "mechanism_link": "成交额扩张说明有新增大资金参与，而不是缩量上涨"}
+  ],
+  "entry_mechanism": {"description": "每个交易日收盘：所属 SPDR 板块 rs60 位于前 top_k，且个股收盘/板块 ETF 收盘创 ratio_days 日新高，且 20/120 日成交额比 > dv_min，次日开盘买入；按成交额比排队。"},
+  "exit_and_stop_geometry": {
+    "initial_stop": "入场前收盘价下方 stop_sigmas 倍 sigma_days 日波动率，限制单笔风险；机制性离场：板块 rs60 跌出前 exit_k 名即离场。",
+    "stop_mode": "intraday",
+    "max_hold_sessions": 120
+  },
+  "position_and_hedge_policy": {
+    "direction": "long",
+    "risk_per_trade": 0.005,
+    "max_position_weight": 0.1,
+    "long_cap": 1.0,
+    "short_cap": 0.0,
+    "gross_cap": 1.0,
+    "net_range": [0.0, 1.0],
+    "long_slots": 10,
+    "short_slots": 0,
+    "max_per_sector_long": 3,
+    "max_per_sector_short": 1,
+    "hedge": null
+  },
+  "universe_scope": {"etf_trades": false, "min_price": 5, "min_adv_usd": 20000000, "min_history": 260},
+  "param_budget": {
+    "free_params": {"ratio_days": {"grid": [60, 120, 250], "justification": "比率新高的回看窗口：一个季度、半年、一年；唯一自由参数，网格 3 档"}},
+    "fixed_params": {
+      "top_k": {"value": 3, "justification": "11 个板块里前 3 名约四分之一，代表明确领涨而非普遍上涨"},
+      "exit_k": {"value": 5, "justification": "前 5 名为退出缓冲，宽于入场条件，避免排名在边界上抖动即离场"},
+      "dv_min": {"value": 1.2, "justification": "20 日均成交额比 120 日均高 20%，表示明显放量，固定值不调"},
+      "dv_short": {"value": 20, "justification": "20 个交易日约一个月，与资金扩散的月度节奏对应"},
+      "dv_long": {"value": 120, "justification": "120 个交易日约半年，作为成交额扩张所对照的长期基线水平"},
+      "sigma_days": {"value": 20, "justification": "波动率估计窗口取 20 个交易日，约一个月，用于把止损距离按个股波动标定"},
+      "stop_sigmas": {"value": 3.0, "justification": "3 倍日波动率给扩散型趋势留出噪声空间，同时限制单笔亏损"}
+    }
+  }
+}

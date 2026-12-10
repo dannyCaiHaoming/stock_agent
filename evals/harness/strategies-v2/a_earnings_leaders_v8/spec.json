@@ -1,0 +1,51 @@
+{
+  "spec_version": "strategy_spec/v2",
+  "sleeve": "A",
+  "strategy_id": "a_earnings_leaders",
+  "version": 8,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A positive earnings reaction that is large relative to the stock's own normal movement signals an upward expectation revision; analysts and institutions update models and positions over several sessions. A fixed 12% absolute cut misreads this: in low-volatility sectors a 7-9% excess move is already an outsized revision (the repricing is missed), while in high-volatility names a 12% move is ordinary noise (the repricing is over-counted). Measuring the reaction in multiples of the stock's own pre-earnings move scale puts every issuer on the same footing. In sectors leading SPY allocators have a funded bid for confirmed earners, so the repricing lasts longer. Once a position is at least 2R in profit the revision is confirmed by the tape and the right tail is held until the price gives back a large part of the gain.",
+    "economic_rationale": "Single mechanism replacement on parent T0008 (v6): the absolute reaction_threshold 0.12 is replaced by reaction_k, a multiple of the stock's own volatility (daily return std over the 60 sessions before P, scaled by sqrt of the reaction-window length). Parent T0008 is chosen over T0006 because its D6 passes without the -7R single-trade event, so an entry-definition change is not confounded with that tail path. Motivation: SECTOR_CAPTURE_LOW in 2021 and 2022 with few absolute-12% events in low-volatility sectors; v7 showed that the sector gate has selection value and that stock-vs-sector momentum does not. Grid of 2 values of k only. Not tuned to any year.",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "SECTOR_CAPTURE_LOW persists in 2021 and 2022: the capture gap is not caused by the absolute reaction cut.",
+      "D3 paired mean difference falls toward zero versus T0008 (0.446R): the absolute size, not the size relative to own volatility, carried the selection gain.",
+      "Annual excess is still concentrated in 2020 (D7 fails) at both k values.",
+      "Trade count rises but mean R falls: relative-size events in low-volatility names are noise, not revisions."
+    ],
+    "expected_regime": "Earnings seasons with dispersion across volatility regimes; weak when leading sectors are dominated by names whose usual earnings moves are very large."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_own_vol", "definition": "(D0 close / P close - 1 minus the sector ETF's same-window return) divided by (std of daily close returns over pre_window sessions ending at P, times sqrt of the sessions between P and D0); P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures how large the expectation revision is relative to what this stock normally moves, so low-volatility and high-volatility issuers are judged on the same scale"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.015, "long_slots": 16, "short_slots": 0,
+    "max_per_sector_long": 6, "max_per_sector_short": 1,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "pre_window": {"value": 60, "justification": "about one quarter of sessions before P: long enough to measure the stock's normal move scale, same horizon as rs_window"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "trail_giveback_R": {"value": 3.0, "justification": "unchanged from parent T0008"}
+    },
+    "free_params": {
+      "reaction_k": {"grid": [3, 4], "justification": "reaction in multiples of the stock's own window move scale; for a typical 2.5% daily sigma and a 2-session window the old 12% cut is roughly 3.4 scale units, so 3 and 4 bracket the old selectivity without being fitted to years"}
+    }
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}

@@ -1,0 +1,49 @@
+{
+  "spec_version": "strategy_spec/v2",
+  "sleeve": "A",
+  "strategy_id": "a_earnings_leaders",
+  "version": 4,
+  "family": "earnings_leaders",
+  "mechanism_hypothesis": {
+    "mechanism": "A large positive earnings reaction versus the sector ETF signals an upward expectation revision; analysts and institutions update models and positions over several sessions. When the issuer sits in a sector that is currently leading SPY, allocators already overweight the theme and have a funded bid for confirmed earners, so the repricing is bigger and lasts longer than in a lagging sector. The bigger the first-day excess reaction, the bigger the revision that slower holders still have to chase. Once a position is at least 2R in profit the revision has been confirmed by the tape; slower holders keep buying while the trend continues, so the right tail should be held until the price gives back a large part of the gain, which signals that the chasing demand has run out.",
+    "economic_rationale": "Built on T0004 (16 long slots, risk 0.015), the trial with the largest same-day selection gain among T0001/T0002/T0004. The only change is one manage rule. Dev-pool diagnostics: positions that reached MFE >= +2R finished with +3.43R on average, a 2.89R giveback, and 21% ended negative. A trailing stop 2.5R under the best close converts part of that giveback into realized gain while leaving normal noise room (at the 2R trigger the stop is -0.5R, tighter than the initial -1R stop only by 0.5R). Cost: a +3R to +6R winner that retraces 2.5R and then resumes is stopped out, and in strong years that trims the largest right tails.",
+    "mechanism_class": "earnings_repricing",
+    "falsifiers": [
+      "Mean R of trades that reached MFE >= +2R does not rise versus T0004, or D5 payoff falls: the trailing stop cuts continuation more than it saves giveback.",
+      "Best-year share of excess (D7) is not lower than T0004, or max drawdown is not below T0004's 35.3%.",
+      "Average hold of winners falls sharply and annual excess in 2020/2023/2024 drops by more than the savings in 2021/2025.",
+      "Same-day selection gain (D3) falls versus T0004: the rule changes slot paths more than it manages exits."
+    ],
+    "expected_regime": "Trend-continuation after earnings in leading sectors; weak when winners retrace 2.5R and then resume (V-shaped themes)."
+  },
+  "universe_scope": {"min_price": 5, "min_adv_usd": 5000000, "min_history": 130, "etf_trades": false},
+  "signal_inputs": [
+    {"name": "earnings_reaction_vs_sector", "definition": "D0 close / P close - 1 minus the sector ETF's same-window return, P and D0 from the EDGAR acceptance time of the Item 2.02 8-K", "mechanism_link": "measures the size of the expectation revision priced on the first reacting session"},
+    {"name": "sector_relative_strength_rank", "definition": "sector ETF return over rs_window sessions minus SPY return, rank among sectors, keep top_k", "mechanism_link": "identifies where allocator flow is currently going, so the revision meets a funded bid"},
+    {"name": "daily_sigma", "definition": "population standard deviation of the 20 daily close returns ending at D0", "mechanism_link": "scales the stop so that normal post-earnings noise does not trigger it"},
+    {"name": "reaction_day_low", "definition": "the D0 session low", "mechanism_link": "the price the market rejected on the revision day; trading below it falsifies the revision"}
+  ],
+  "entry_mechanism": {"description": "Buy at the open of the session after D0.", "max_gap_pct": null},
+  "exit_and_stop_geometry": {"stop_mode": "hybrid", "hard_stop_R": 3, "max_hold_sessions": 120, "manage": true},
+  "position_and_hedge_policy": {
+    "direction": "long", "risk_per_trade": 0.015, "long_slots": 16, "short_slots": 0,
+    "max_per_sector_long": 6, "max_per_sector_short": 1,
+    "max_position_weight": 0.2, "long_cap": 1.0, "short_cap": 0.0, "gross_cap": 1.0, "net_range": [0.0, 1.0],
+    "hedge": null
+  },
+  "param_budget": {
+    "fixed_params": {
+      "benchmark": {"value": "SPY", "justification": "the broad-market benchmark that sector strength is measured against and the strategy's hurdle"},
+      "rs_window": {"value": 60, "justification": "about one quarter: sector leadership as a flow trend"},
+      "top_k": {"value": 5, "justification": "about half of the 11 sectors count as leading"},
+      "sigma_window": {"value": 20, "justification": "unchanged: sigma from the 20 daily returns up to D0"},
+      "stop_lo_sigma": {"value": 2, "justification": "unchanged: gives the reaction-day retest room"},
+      "stop_hi_sigma": {"value": 4, "justification": "unchanged; caps risk per trade"},
+      "reaction_threshold": {"value": 0.12, "justification": "unchanged from v5: larger excess reaction means larger revision"},
+      "trail_giveback_R": {"value": 2.5, "justification": "the +2R trigger is fixed in code (the dev-pool giveback statistic is defined at MFE >= +2R); the trail sits a bit below the 2.89R average giveback of +2R positions, so the average retrace is intercepted but ordinary 1-2R noise is not"}
+    },
+    "free_params": {}
+  },
+  "llm_hook": null,
+  "plugin": "plugin.py"
+}
