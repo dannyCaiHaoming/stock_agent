@@ -1,9 +1,14 @@
-"""Daily Action List entry (design: fucxxx-codex-spec/designs/harness-daily.md).
+"""Daily Action List entry (designs: fucxxx-codex-spec/designs/harness-v2-daily.md; v1: harness-daily.md).
 
-  run [--day YYYY-MM-DD]      trusted registry snapshot -> promoted sleeves -> official books -> list (MD + JSON)
-  init-official --trial T     freeze record of a promoted strategy's official book (only with a valid promotion)
+  run [--day YYYY-MM-DD]          v2: trusted v2 registry snapshot -> currently promoted v2 strategies (Sleeve A/B/C)
+                                  -> official books (created on first run) -> demotion breaker -> list (MD + JSON) and,
+                                  separately, the research observation appendix
+  init-official --trial T         v2: create the official book now (the same derivation `run` does)
+  run-v1 [--day D]                the v1 list (gate v1 stopped sealing: it has no promotion; kept for reproducibility)
+  init-official-v1 --trial T      the v1 official book
 Run as: .venv/bin/python -I scripts/harness-daily.py <command>
-Output: .local/runs/harness-daily/<decision day>/action-list.{md,json}. Broker access stays read only: nothing is sent.
+Output (v2): .local/runs/harness-daily-v2/<decision day>/{action-list,research-appendix}.{md,json};
+(v1): .local/runs/harness-daily/<decision day>/. Broker access stays read only: nothing is sent.
 """
 
 from __future__ import annotations
@@ -151,20 +156,83 @@ def cmd_init_official(a, cfg) -> dict:
     return {k: book[k] for k in ("trial_id", "promotion_seq", "forward_start", "params")}
 
 
+def v2_env(now=None):
+    from product.arena_v2 import regime
+    from product.daily_v2 import binding as bd2, official as off2, run as run2
+    from product.harness import gatekeeper as g1
+    from product.harness_v2 import gatekeeper as g2
+    from product.harness_v2.runner import decider_factory
+    cfg = g2.load_config()
+
+    def load(strategy_dir: str):
+        return g2.read_strategy(g2.strategy_dir(strategy_dir))
+
+    def cache(tid: str) -> Path:
+        return REPO / ".local" / "runs" / f"harness-daily-v2-official-{tid}"
+    nominal = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
+    return run2.Env(cfg=cfg, now=now or (lambda: datetime.now(UTC)), snapshot=bd2.trusted_snapshot,
+                    frozen_inputs=bd2.frozen_inputs, impl_sha=g2.impl_sha, load_strategy=load, pool=g1.dev_pool(),
+                    panel_for=lambda tid, d: off2.forward_panel(d, cfg, cache(tid) / "panels"),
+                    regime_for=lambda tid, d: regime.rows_through(d, cache(tid) / "regime"),
+                    decider_factory=decider_factory(True), nominal=nominal)
+
+
+def cmd_run_v2(a) -> tuple[dict, int]:
+    from product.daily_v2 import run as run2
+    env = v2_env()
+    day = a.day or arena_tools().last_finished_session(env.now())
+    doc, app = run2.run_day(env, day)
+    out = REPO / ".local" / "runs" / "harness-daily-v2" / day
+    return {"decision_day": doc["decision_day"], "exec_day": doc["exec_day"], "historical": doc["historical"],
+            "registry_lines": (doc.get("registry") or {}).get("lines"), "promotions": doc.get("promotions"),
+            "sleeves": len(doc["sleeves"]), "actions": sum(len(s.get("actions", [])) for s in doc["sleeves"]),
+            "excluded": doc["excluded"], "warnings": doc["warnings"], "content_sha256": doc["content_sha256"],
+            "appendix_sha256": app.get("appendix_sha256"), "appendix_error": app.get("error"),
+            "files": [str((out / f).relative_to(REPO)) for f in ("action-list.md", "action-list.json",
+                                                                 "research-appendix.md", "research-appendix.json")]}, \
+        (1 if doc.get("untrusted") or any(w.startswith("RUN_FAILED") for w in doc["warnings"]) else 0)
+
+
+def cmd_init_official_v2(a) -> dict:
+    from product.daily_v2 import binding as bd2, official as off2
+    env = v2_env()
+    snap = env.snapshot()
+    fi = env.frozen_inputs()
+    binds, excluded = bd2.bindings(snap["entries"], impl_sha=env.impl_sha(), combined_fp=fi["combined_fingerprint"],
+                                   commit_sha=fi["holdout_commit"], load_strategy=env.load_strategy)
+    b = next((x for x in binds if x["trial_id"] == a.trial), None)
+    if b is None:
+        raise SystemExit(f"NOT_PROMOTED: {a.trial} has no valid current v2 promotion ({excluded})")
+    book, _, probs = off2.ensure_book(b, env.cfg, ledger_dir=env.arena_dir / f"official-{a.trial}",
+                                      impl_sha=env.impl_sha(), code=env.code(), pool=env.pool,
+                                      panel_for=lambda d: env.panel_for(a.trial, d),
+                                      regime_for=lambda d: env.regime_for(a.trial, d))
+    if probs:
+        raise SystemExit("; ".join(probs))
+    return {k: book[k] for k in ("trial_id", "promotion_seq", "forward_start", "params")}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="harness-daily")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("run")
-    p.add_argument("--day")
-    p = sub.add_parser("init-official")
-    p.add_argument("--trial", required=True)
+    for name in ("run", "run-v1"):
+        p = sub.add_parser(name)
+        p.add_argument("--day")
+    for name in ("init-official", "init-official-v1"):
+        p = sub.add_parser(name)
+        p.add_argument("--trial", required=True)
     a = ap.parse_args(argv)
-    cfg = he.load_config()
-    gk._sec_env()
+    gk._sec_env()                                   # point-in-time SEC data in the forward panel needs the user agent
     if a.cmd == "run":
-        out, code = cmd_run(a, cfg)
+        out, code = cmd_run_v2(a)
+    elif a.cmd == "init-official":
+        out, code = cmd_init_official_v2(a), 0
     else:
-        out, code = cmd_init_official(a, cfg), 0
+        cfg = he.load_config()
+        if a.cmd == "run-v1":
+            out, code = cmd_run(a, cfg)
+        else:
+            out, code = cmd_init_official(a, cfg), 0
     print(json.dumps(out, ensure_ascii=False, indent=1, default=str))
     return code
 
