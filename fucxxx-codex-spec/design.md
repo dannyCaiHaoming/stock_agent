@@ -137,7 +137,7 @@ flowchart LR
 ## 6. 自主开发与双 Agent 协议
 
 - **Claude Opus（主会话）**：设计、子设计、plan、实现、测试、验收、`design.md`／`handoff.md`／README 回写。
-- **Codex `gpt-6.2-astra`（只读审计）**：`codex exec -s read-only -m gpt-6.2-astra`，不加载 Codex 全局记忆；报告写 `.local/runs/<run-id>/astra-audit.md`，结论 `APPROVE` / `REVISE` / `BLOCK`，逐条标 `Blocker` 与 `Advisory`。审计范围：总体架构与 MVP 边界、关键参数、评估器与隔离的防泄漏、演化候选的机制合理性。用户 2026-12-09 追加并当日更正：审计一律先用 Codex `gpt-6.2-astra`，只有 Codex 额度用完时才改用 Gemini `gemini-4-neon`（T3 `delegate_task`，任务限定只读、只写一份报告、不碰盲测私有目录），不是轮流；两者思考程度都只开 high。报告写 `.local/runs/<run-id>/`，格式相同。
+- **Codex `gpt-6.3-astra`（只读审计）**：`codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort=medium`，不加载 Codex 全局记忆；报告写 `.local/runs/<run-id>/astra-audit.md`，结论 `APPROVE` / `REVISE` / `BLOCK`，逐条标 `Blocker` 与 `Advisory`。审计范围：总体架构与 MVP 边界、关键参数、评估器与隔离的防泄漏、演化候选的机制合理性。用户 2026-12-13 更新审计顺序：Codex `gpt-6.3-astra`（medium）首选，不可用时改用 Claude Opus 5.5 独立子 Agent（high），两者都不可用才用 Gemini `gemini-4-neon`（high；T3 `delegate_task`，任务限定只读、只写一份报告、不碰盲测私有目录），不是轮流（此前为 `gpt-6.2-astra` high → Gemini，历史审计记录保持原样）。报告写 `.local/runs/<run-id>/`，格式相同。
 - **每个 MVP 闭环**：设计与决策 → astra 审计（Blocker 最多 2 轮复审；Advisory 逐条记采纳与否）→ plan 与实现、全量测试 → 验收证据 `evidence/harness-mvp<N>-acceptance.md` → 移除 plan、回写、自动进入下一个 MVP。
 - **只在三种情况暂停找用户**：同一 Blocker 两轮仍无共识；免费数据源全面失效且无降级路径；需要 commit／push 或永久删除既有大型归档（开发不中断，收口时一并列出）。
 
@@ -204,4 +204,10 @@ flowchart LR
 3. 三层状态：探索研究 → 前瞻研究候选（只进研究账前瞻）→ 正式晋级（只有它进用户清单）。前瞻研究候选绝不混入正式清单的动作、JSON 与哈希；用户 v2 指令要求的“研究观察”只以独立附录呈现。
 4. 专用对冲不占名额，只允许单向基础仓，只在两个可证实检查点交易（前一收盘定量的盘前单、开盘后定量的收盘单）；每张单在其定量价格下不翻向、不超过 `max_ratio` × |基础净敞口|；盘中止损等造成的残余在下一检查点消除并计量；需要执行的单无法成交即评估不可判。
 5. 回测只用具备时点历史的数据：价格、8-K 受理时间、已有时点宏观面板中的 Yahoo 收盘类三列（VIX、VIX／VIX3M、HYG／IEF 20 日变化；FRED 只有当前版本，不进入）；新闻、社区与一致预期只进前瞻的 LLM 影子（v2-3）。
-6. 自主双 Agent 协议：Claude Opus 主控与实现，Codex `gpt-6.2-astra`（high）只读审计（额度用完改 Gemini `gemini-4-neon` high）；每个设计至多两轮审计，第 2 轮后只剩不触及防泄漏底线的边角情形时，修正并加回归测试后直接实施；只在三种情况停下找用户（防泄漏核心 Blocker 两轮无共识、免费数据源结构性不可用且无降级、全部收口后的 commit／push／定时任务）。
+6. 自主双 Agent 协议：Claude Opus 主控与实现，Codex `gpt-6.3-astra`（medium）只读审计（不可用时依次改用 Claude Opus 5.5 子 Agent high、Gemini `gemini-4-neon` high）；每个设计至多两轮审计，第 2 轮后只剩不触及防泄漏底线的边角情形时，修正并加回归测试后直接实施；只在三种情况停下找用户（防泄漏核心 Blocker 两轮无共识、免费数据源结构性不可用且无降级、全部收口后的 commit／push／定时任务）。
+
+## 11. Harness V3（2026-12-14 起，草案）
+
+用户 2026-12-14 指令：在 V2.1 基础上发展自主交易决策与资本分配能力，V2.1 正式门槛与冻结资产不变，新增隔离的 V3 实验账户。总设计与只读评审见 [designs/harness-v3.md](designs/harness-v3.md)（第 2.1 版，设计审计两轮收口；§11 用户 2026-12-14 全部采纳推荐）；问题核实见 [evidence/harness-v3-review.md](evidence/harness-v3-review.md)。要点：只做前瞻；同一冻结数据版本、机械路线差分等价、决策与成交可重放三个前提先行；预测、决策、经济价值三层分别下结论；MVP V3-0 → V3-1a → V3-1 → V3-2 → V3-3，V3-4 只由真实失败驱动。
+
+状态（2026-12-24）：V3-0 完成；V3-1a 完成（[验收](evidence/harness-v3-mvp1a-acceptance.md)，实现审计收口 APPROVE）；V3-1 子设计 [designs/harness-v3-mission.md](designs/harness-v3-mission.md) 第 2.1 版，实现收口，预演 10 个历史日 30／30 通过（[证据](evidence/harness-v3-mvp1-acceptance.md)），等实时 3 日 2027-01-05 至 01-07；V3-2、V3-3 未开始。

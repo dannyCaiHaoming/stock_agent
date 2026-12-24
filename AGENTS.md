@@ -10,7 +10,7 @@
 
 本项目采用 fucxxx-codex-spec。涉及设计、计划、实施、复核、恢复或收口时，即使用户没点名，也用该 Skill 分流；小修改只核对约束、修改、验证，普通问答直接回答。
 
-- 多模型分工与审计协议见 [docs/workflow/multi-model-dev.md](docs/workflow/multi-model-dev.md)：审计先用 Codex `gpt-6.2-astra`（high），额度不够才用 Gemini `gemini-4-neon`（high）；每个设计或实现至多两轮审计。
+- 多模型分工与审计协议见 [docs/workflow/multi-model-dev.md](docs/workflow/multi-model-dev.md)：审计按 Codex `gpt-6.3-astra`（medium）→ Claude Opus 5.5 独立子 Agent（high）→ Gemini `gemini-4-neon`（high）的顺序，前一个不可用才换下一个；每个设计或实现至多两轮审计。
 
 - Skill 入口：Claude Code `~/.claude/skills/fucxxx-codex-spec/SKILL.md`，Codex `~/.codex/skills/fucxxx-codex-spec/SKILL.md`；阶段能力 `fucxxx-codex-spec-init`、`-design`、`-plan` 在同一包根。
 - 项目资料根 `fucxxx-codex-spec/`：`design.md` 总设计，`designs/` 子设计，`plans/` 活动 plan（结束即移除），`evidence/` 证据，`handoff.md` 开发状态。

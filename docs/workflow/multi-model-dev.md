@@ -8,8 +8,9 @@
 | --- | --- | --- | --- |
 | 主控 | Claude Opus（主会话） | 诊断、设计、实现、验收（测试、负面泄漏测试、手算核对、变异检查）、写证据与 handoff、编排研究轮次、决定收口 | 不替用户 commit／push／建定时任务（各需用户同意） |
 | 研究员 | Claude Sonnet 无头会话：`scripts/harness-researcher-v2.sh claude "<说明>" --run-id <id>` | 按说明提出、登记、评估策略，写 `notes.md` | 只能用允许列表里的命令；不读注册表、盲测、`.local/`；不碰 2026 报告年；不改评估器与门槛 |
-| 审计员（首选） | Codex `gpt-6.2-astra`，思考度 high | 只读审计设计与实现，给 Blocker／Advisory 与结论 | 不改文件、不运行写入类 Gatekeeper 命令、不读盲测私有目录 |
-| 审计员（备用） | Gemini `gemini-4-neon`，思考度 high（T3 `delegate_task`，provider `antigravity`，`thought_level: high`） | 同上 | **只在 Codex 额度用尽时接替**，不是轮流；astra 恢复后立即回到 astra |
+| 审计员（首选） | Codex `gpt-6.3-astra`，思考度 medium | 只读审计设计与实现，给 Blocker／Advisory 与结论 | 不改文件、不运行写入类 Gatekeeper 命令、不读盲测私有目录 |
+| 审计员（备用 1） | Claude Opus 5.5 独立子 Agent，思考度 high（新上下文，不带主会话历史） | 同上；每条结论附可复现反例 | **只在 astra 不可用时接替**，不是轮流；下一轮先试 astra |
+| 审计员（备用 2） | Gemini `gemini-4-neon`，思考度 high（T3 `delegate_task`，provider `antigravity`，`thought_level: high`） | 同上 | 只在 astra 与 Opus 都不可用时使用 |
 | 用户 | — | commit、push、定时任务、范围变化、防泄漏核心分歧的裁决 | — |
 
 ## 2. 阶段流程
@@ -25,9 +26,11 @@
 
 ## 3. 审计协议
 
-- **调用**（Codex）：把提示词用 Write 工具写到 `.local/runs/astra-<主题>-r<N>/prompt.md`，再运行
-  `codex exec -m gpt-6.2-astra -s read-only -c model_reasoning_effort=high --skip-git-repo-check -o .local/runs/astra-<主题>-r<N>/astra-audit.md - < .local/runs/astra-<主题>-r<N>/prompt.md`。
-  额度用尽（`usage limit`，包括运行中途用尽、报告为空）时改用 Gemini，报告写 `.local/runs/gemini-<主题>-r<N>/audit.md`；Gemini 也不可用时改用 Opus 独立子会话（新上下文，不带主会话历史）。顺序是 astra → Gemini neon → Opus，不轮流；完成会唤醒主会话，不轮询。
+- **调用**：顺序是 astra → Opus → Gemini neon，前一个不可用才换下一个，不轮流；换审计员不改轮次编号。完成会唤醒主会话，不轮询。
+  - astra：把提示词用 Write 工具写到 `.local/runs/astra-<主题>-r<N>/prompt.md`，后台运行 `codex exec -m gpt-6.3-astra -s read-only -c model_reasoning_effort=medium --skip-git-repo-check -o <目录>/astra-audit.md - < <目录>/prompt.md > <目录>/log.txt 2>&1`。`log.txt` 出现 `usage limit`，或报告为空（包括运行中途用尽），即为不可用：立即切换，不重试。
+  - Opus：Claude Code `Agent`（general-purpose，`model: opus`，`effort: high`，新上下文），提示词同上；最后一条消息即报告，由主控写入 `.local/runs/claude-<主题>-r<N>/audit.md`。它与实现者同属一个模型家族，所以要求每条结论附可复现反例，只采纳复现过的。
+  - Gemini：T3 `delegate_task`（共享检出），报告写 `.local/runs/gemini-<主题>-r<N>/audit.md`。子会话有写权限，任务文本必须写明只读、只允许创建这一份报告、不得打开盲测私有目录。
+  - 接收：先按送审映射逐文件比对字节（审计员没改文件，审计期间主控也没改），再用代码或注册表复核审计员的关键事实，不采纳的写明理由。
 - **冻结绑定送审字节**（Harness v2 实现 2.1 起）：每轮送审时写一份文件映射 `audited-version-*.json`（全部改动文件 + 全部将被冻结的文件 → SHA-256），放在报告同目录，提示词写明它的 SHA-256，并要求审计员核对后在报告第二行写 `audited_version_sha256: <摘要>`。`freeze-impl --audited-version` 要求报告含这个摘要、冻结文件与映射逐字节一致、且当前零晋级。审计之后改了任何冻结文件，就要重新送审。
 - **提示词要点**：只读边界（只允许创建报告文件）；要读的设计、代码、测试与上一轮报告；本轮改了什么（逐条对应上一轮 Blocker）；送审版本摘要（文件哈希映射 `audited-version-rN.json` 及其摘要）；要回答的问题；报告格式。
 - **报告格式**：`Blocker`（问题、`文件:行` 证据、可复现反例、确切修法）与 `Advisory`；单独一行 `结论：APPROVE|REVISE|BLOCK`（冻结命令按这一行判定）。
