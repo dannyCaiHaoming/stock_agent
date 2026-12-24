@@ -13,6 +13,7 @@ def parse_sec_ticker_map(raw: bytes, *, retrieved_at: str) -> list[dict]:
     fields = value["fields"]
     if not isinstance(fields, list) or len(set(fields)) != len(fields) or not {"cik", "name", "ticker", "exchange"} <= set(fields):
         raise ValueError("SEC_TICKER_FIELDS_INVALID")
+    raw_hash = hashlib.sha256(raw).hexdigest()      # one hash of the whole file, not one per row
     output = []
     for index, row in enumerate(value["data"]):
         if not isinstance(row, list) or len(row) != len(fields):
@@ -23,7 +24,7 @@ def parse_sec_ticker_map(raw: bytes, *, retrieved_at: str) -> list[dict]:
                        "source_id": "sec-ticker-map", "source_locator": "https://www.sec.gov/files/company_tickers_exchange.json",
                        "as_of": iso_utc(retrieved_at), "retrieved_at": iso_utc(retrieved_at),
                        "as_of_policy": "observed_current_mapping_not_historical_identity",
-                       "raw_content_hash": hashlib.sha256(raw).hexdigest(), "row_index": index,
+                       "raw_content_hash": raw_hash, "row_index": index,
                        "identity_version": IDENTITY_VERSION})
     return output
 

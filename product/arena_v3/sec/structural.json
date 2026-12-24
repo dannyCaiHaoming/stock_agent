@@ -1,0 +1,18 @@
+{
+  "schema": "sec_structural/v1",
+  "note": "Registered structural gaps (design harness-v3-mission.md §1.1): only these (ticker, source, kind) failures are exempt from the collection's readiness; every other failure counts. Each entry states the reason and where it was observed.",
+  "gaps": {
+    "GAB": {
+      "companyfacts": {
+        "kind": "no_filer",
+        "reason": "The Gabelli Equity Trust is a closed-end fund filing N-CSR/N-PORT; EDGAR has no XBRL company facts for it (HTTP 404 in both SEC measurement passes, 2026-12-14)."
+      }
+    },
+    "TECH": {
+      "identity": {
+        "kind": "identity",
+        "reason": "Bio-Techne was acquired by Merck KGaA and removed from Nasdaq before the open of 2026-12-02; the SEC ticker map collected on 2026-12-15 no longer lists TECH. A registered name without prices (design harness-v3-mission.md §9.1); only this identity failure is exempt."
+      }
+    }
+  }
+}

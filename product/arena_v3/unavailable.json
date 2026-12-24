@@ -1,0 +1,15 @@
+{
+  "schema": "v3_unavailable/v1",
+  "note": "Registered names without prices (design harness-v3-mission.md §9.1): names of the registered pool that the frozen inputs of the registered strategies never held. Eligibility is checked by machine at every run (same registered fingerprint for T0006 and T0005, equal to the frozen inputs' combined fingerprint; name in the pool; no prices for it in the frozen panel). The reasons and evidence below are for audit only.",
+  "names": {
+    "TECH": {
+      "reason": "Bio-Techne was acquired by Merck KGaA for USD 73.00 per share in cash and removed from Nasdaq before the open of 2026-12-02; the provider no longer serves its history, and the frozen dev panel of the registered fingerprint 648ac63f... holds no prices for it (missing_prices: NO_PRICE_ROWS).",
+      "evidence": {
+        "sec_8k_accession": "0001140361-26-046493",
+        "removed_before_open": "2026-12-02",
+        "cash_per_share_usd": 73.0,
+        "observed": "2026-12-15: the provider's chart response has an empty quote array; earlier V3 runs saw a single 2026-12-01 bar with split 4.0 and dividend 0.08, or the full history with a zero-volume 2026-12-02 bar"
+      }
+    }
+  }
+}

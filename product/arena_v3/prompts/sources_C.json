@@ -1,0 +1,157 @@
+{
+ "schema": "method_sources/v1",
+ "route": "C",
+ "sources": [
+  {
+   "skill": "research-standards",
+   "path": "product/skills/research-standards/SKILL.md",
+   "sha256": "962b3da91863d8cd8db7fc9051b206831704b36b25f4865039badb75417aa46f",
+   "selected": [
+    "## 证据 1、3、4",
+    "## 缺口必须如实分类",
+    "## 数字规则 1（工具名单按 Mission 工具删减）、2–6",
+    "## 信心"
+   ],
+   "removed": [
+    "## 证据 2（source_id 引用格式，由 Mission 证据 ID 取代）",
+    "## 证据 5（已在共同模板）",
+    "## 第三方软件内容（moomoo，Mission 不开放）"
+   ]
+  },
+  {
+   "skill": "company-fundamentals",
+   "path": "product/skills/company-fundamentals/SKILL.md",
+   "sha256": "ca99deaf75edf440e8f847b2368a1bb0b21dad97f243cc3194cb69725daf3f88",
+   "selected": [
+    "## 1 选核心问题（删去 get_analyst_snapshot 与 10-K business 的读取指令）",
+    "## 2",
+    "## 3（删去工具调用细节，保留检查事项）",
+    "## 4（删去 get_analyst_snapshot.next_earnings）",
+    "## 5"
+   ],
+   "removed": [
+    "## 6 输出（供 investment-decision 使用的报告格式）"
+   ]
+  },
+  {
+   "skill": "technical-structure",
+   "path": "product/skills/technical-structure/SKILL.md",
+   "sha256": "0220248ff07031a549dd5ffadf28275a844c43cdfd8a875341502f2b33334d4c",
+   "selected": [
+    "## 方法 3 的四个问题",
+    "## 方法 2 的连续性提示、4",
+    "## 规则 2、3"
+   ],
+   "removed": [
+    "## 方法 1（工具窗口说明，已在共同模板数据字典）",
+    "## 输出"
+   ]
+  },
+  {
+   "skill": "valuation",
+   "path": "product/skills/valuation/SKILL.md",
+   "sha256": "42ef352ea743daa3241ae44b2c9319204e2ce1b3a6bdeca42acf76fd0331db44",
+   "selected": [
+    "开篇定义",
+    "## 方法 1",
+    "## 方法 2（只保留 valuation_multiples、租赁与可转换的原则）",
+    "## 方法 4（共识不是事实）",
+    "## 方法 5",
+    "## 方法 6",
+    "## 输出（价格吸引力判断与主导假设）"
+   ],
+   "removed": [
+    "## 方法 3 pe_history（Mission 不开放）",
+    "## 方法 4 中 get_analyst_snapshot 的字段",
+    "## 方法 7 供应商口径（Mission 无供应商估值）"
+   ]
+  },
+  {
+   "skill": "peer-comparison",
+   "path": "product/skills/peer-comparison/SKILL.md",
+   "sha256": "82fb3953961d86fd732e7302d241413c1945deb910b4d377bc9c771c9634896b",
+   "selected": [
+    "## 选同业 2 的数量与理由要求、3",
+    "## 比较 的四个问题与不排名"
+   ],
+   "removed": [
+    "get_peer_candidates、get_peer_snapshot（Mission 不开放；同业来自冻结板块映射）",
+    "## 输出 格式"
+   ]
+  },
+  {
+   "skill": "macro-market-context",
+   "path": "product/skills/macro-market-context/SKILL.md",
+   "sha256": "77f95d26f841134df6f99ed5bfafd6c32877a5fd3d2b1378599a0269f6664ddf",
+   "selected": [
+    "## 方法 1（只挑相关变量与传导渠道）",
+    "## 方法 2",
+    "## 方法 4",
+    "## 方法 5 前半"
+   ],
+   "removed": [
+    "## 取数（get_macro_snapshot、get_market_context 不开放；FRED 宏观快照关闭）",
+    "## 方法 3 发布日历",
+    "## 输出 格式"
+   ]
+  },
+  {
+   "skill": "bull-case",
+   "path": "product/skills/bull-case/SKILL.md",
+   "sha256": "883a3dff6dd4b4235adb3830f0f0dc86f5fb3f4e9ac69dafc56e12547509d911",
+   "selected": [
+    "开篇（一个站得住的论点，没有就说没有）",
+    "## 步骤 3 业务驱动、预期差、催化剂",
+    "## 步骤 5 失效条件"
+   ],
+   "removed": [
+    "## 输入隔离（子 Agent 编排）",
+    "## 共享 references（方法卡、get_signal_stats、get_reference_cases 首版关闭）",
+    "## 步骤 1、2、4（方法卡与统计证据）",
+    "forecasts 字段（保存决策）"
+   ]
+  },
+  {
+   "skill": "skeptic-review",
+   "path": "product/skills/skeptic-review/SKILL.md",
+   "sha256": "2d2c3beaa4cf0bdda1f4bbdced207da742fa16b4f60f57b9204b7a22aceaaa69",
+   "selected": [
+    "开篇（有证据的问题，不为对称而反对）",
+    "## 第一步 3 主要风险的三项写法（删去 get_market_regime、get_short_interest、get_attention_snapshot）",
+    "## 第二步 1、3"
+   ],
+   "removed": [
+    "## 共享 references",
+    "## 第一步 1、2、4、5（方法卡与统计证据）",
+    "子 Agent 隔离与两步编排（由同一会话依次完成）"
+   ]
+  },
+  {
+   "skill": "investment-decision",
+   "path": "product/skills/investment-decision/SKILL.md",
+   "sha256": "52bdaeb8f5eb2610406288f160d1d13d11645441409a40816b2500112f9921c1",
+   "selected": [
+    "## 动作定义 中 NO_TRADE、HOLD 不是默认答案的要求与 NO_TRADE 原因",
+    "## 步骤 2 初步判断",
+    "## 步骤 4 中“缺少证据不是反方证据”",
+    "## 步骤 8 中动作与方向一致、改判条件、初步与最终判断不同时的说明",
+    "## 步骤 10 事实与计算核对"
+   ],
+   "removed": [
+    "共享 references（方法卡、get_signal_stats、get_reference_cases）",
+    "## 步骤 1 仓位类型与主窗口（Mission 的窗口由题目定义为 20 日）",
+    "## 步骤 3 方法卡适用性",
+    "## 步骤 5 implied-expectations 方法卡与三情景概率（保留在估值一节的情景要求）",
+    "## 步骤 6 get_key_moments、moment-review、trend-stage 方法卡",
+    "## 步骤 7 get_market_regime、get_attention_snapshot、get_short_interest 与 evals/ 结论",
+    "## 步骤 8 中 get_key_moments 基准与赔率分位",
+    "## 步骤 9 心法自检（trader-playbooks）",
+    "## 报告模板",
+    "## 保存（save_decision）"
+   ]
+  }
+ ],
+ "added": [
+  "§9 本任务的要求（题目先打分、自主发现、market_view 必填、research[] 对账）：C 方法要求的一部分，按设计 §6 登记"
+ ]
+}
