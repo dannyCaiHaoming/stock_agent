@@ -1,6 +1,6 @@
 # Harness V3：自主交易决策与资本分配（总设计与只读评审）
 
-设计状态：**第 2.3 版**（2026-12-25：用户先后批准 V3-2 的 4 项与 V3-3 的 7 项决定，改变的契约已回写，见 §11.1、§11.2；C、D 的细则以 [harness-v3-book.md](harness-v3-book.md) 为准，长期运行、统计与预算的细则以 [harness-v3-forward.md](harness-v3-forward.md) 为准）。此前：第 2.1 版，设计审计收口；§11 已由用户决定（2026-12-14“照建议做”，全部采纳推荐）。第 1 轮 BLOCK（12 个 Blocker）→ 第 2 版；第 2 轮 BLOCK（8 个新 Blocker，审计员判断方向与架构可保留，不需要第 3 轮）→ 主会话按审计员给出的确切修法修订为本版（§12）。实施从 V3-0 与 V3-1a 开始；实现冻结前，按协议只对 N1–N8 做一次极速核对（与 V3-1a 的实现审计合并送审）。
+设计状态：**第 2.4 版**（2026-12-25：用户先后批准 V3-2 的 4 项、V3-3 的 7 项与 C 方法正文的 3 项决定，改变的契约已回写，见 §11.1–§11.3；C、D 的细则以 [harness-v3-book.md](harness-v3-book.md) 为准，长期运行、统计与预算的细则以 [harness-v3-forward.md](harness-v3-forward.md) 为准）。此前：第 2.1 版，设计审计收口；§11 已由用户决定（2026-12-14“照建议做”，全部采纳推荐）。第 1 轮 BLOCK（12 个 Blocker）→ 第 2 版；第 2 轮 BLOCK（8 个新 Blocker，审计员判断方向与架构可保留，不需要第 3 轮）→ 主会话按审计员给出的确切修法修订为本版（§12）。实施从 V3-0 与 V3-1a 开始；实现冻结前，按协议只对 N1–N8 做一次极速核对（与 V3-1a 的实现审计合并送审）。
 更新时间：2026-12-25（JST）
 
 来源：
@@ -92,7 +92,7 @@ flowchart LR
 | 冻结数据 | stock-data 的数据函数，只作为采集层的纯函数调用 | `arena_v3/snapshot.py`：截止时冻结原始数据版本（§3.3）；`store.py`：按内容寻址的不可变对象存储 |
 | 候选与题目 | 插件 T0006（`a_earnings_leaders_v4`）、T0005（`b_sector_diffusion_v2`）经 `plugin_host` 以空仓上下文调用；前瞻 v2 的 `nodes-v2.jsonl`（只读、只收按时节点） | `arena_v3/tape.py`：原始信号磁带、题目身份、重复与探针 |
 | 结果 | — | `arena_v3/outcome.py`（价格路径计算 `y20`／`y60`；逐候选独立单笔重放）；`score.py`（§6） |
-| Agent 入口 | v2-3 的隔离参数（`product/arena_v2/llm.py`），但用 V3 自己的初始化校验器 | `product/mcp/mission_server.py`；`get_chart`；`submit_decision`；C 的方法正文（经筛选）、D 的一页提示、C 与 D 共用的工具说明与数据字典 |
+| Agent 入口 | v2-3 的隔离参数（`product/arena_v2/llm.py`），但用 V3 自己的初始化校验器 | `product/mcp/mission_server.py`；`get_chart`；`submit_decision`；C 的方法正文、D 的一页提示、C 与 D 共用的工具说明与数据字典 |
 | 校验 | `plan/v1` 的字段语义；`plan_math.size_position` | `arena_v3/validate.py` |
 | 登记与运行 | 门槛 v2 的成本表 | `scripts/harness-v3.py`（`snapshot`、`mission`、`daily`、`report`、`register`）；`evals/v3/`（位置待用户决定） |
 
@@ -158,7 +158,7 @@ record_version      属于冻结版本
 - B、C、D 在冻结后并行启动。
 
 **方法正文**：
-- C 的方法正文从选定的研究 Skill 中筛选纯研究方法、事实判断要求与证据标准，删去读文件、加载 Skill、其他账本、子 Agent 编排与非 Mission 提交的指令。
+- C 的方法正文：V3-1 从选定的研究 Skill 中筛选；V3-2 起用用户 2026-12-25 提供的第 2 版，在研究方法之外另含选板块、二元事件红线与对冲指引（harness-v3-book §1.7）。两版都不含读文件、加载 Skill、其他账本、子 Agent 编排与非 Mission 提交的指令。
 - C、D 共用同一份工具说明、数据字典、动作格式与风险政策；“研究方法包”是唯一预先登记的差异：方法正文，加上只对 C 由程序检查的研究下限（2026-12-25 用户决定；harness-v3-book §1.6）。
 - 最终渲染的系统提示、组成文件、选取范围与拼接顺序一并登记。
 
@@ -527,6 +527,10 @@ record_version      属于冻结版本
 | 7 | 正式股票池为 611 只（609 只现在可用） | — |
 
 依据与审计见 [harness-v3-forward.md](harness-v3-forward.md) §10–§12。
+
+### 11.3 C 的方法正文（用户 2026-12-25“按你建议执行”，3 项全部按推荐）
+
+采用用户提供的第 2 版正文；持仓遇到普通财报默认照常持有；大盘 ETF 对冲改为可以考虑。内容、依据与代价见 [harness-v3-book.md](harness-v3-book.md) §1.7、§11.2。
 
 ## 12. 审计记录
 

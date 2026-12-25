@@ -1,7 +1,7 @@
 # Harness V3-3：独立前瞻验证（子设计）
 
-设计状态：**第 3 版**（2026-12-25），设计审计收口（两轮 + 防泄漏极小确认 APPROVE，§12）；**§11 的 7 项用户 2026-12-25 全部按推荐批准**，已回写上游第 2.3 版。实施计划在 V3-2 实现收口后再写：本文多处依赖它的接口。
-上游：[harness-v3.md](harness-v3.md) 第 2.3 版（§4.1、§4.3、§5.5、§6、§7）；[harness-v3-mission.md](harness-v3-mission.md)（§2 签发链、§9 日状态、§11 实时日）；[harness-v3-book.md](harness-v3-book.md) 第 3.1 版（C、D 执行层）。
+设计状态：**第 3 版**（2026-12-25），设计审计收口（两轮 + 防泄漏极小确认 APPROVE，§12）；**§11 的 7 项用户 2026-12-25 全部按推荐批准**，已回写上游（现为第 2.4 版）。实施计划在 V3-2 实现收口后再写：本文多处依赖它的接口。
+上游：[harness-v3.md](harness-v3.md) 第 2.4 版（§4.1、§4.3、§5.5、§6、§7）；[harness-v3-mission.md](harness-v3-mission.md)（§2 签发链、§9 日状态、§11 实时日）；[harness-v3-book.md](harness-v3-book.md) 第 3.2 版（C、D 执行层）。
 依据：[evidence/harness-v3-3-plan-diag.md](../evidence/harness-v3-3-plan-diag.md)。
 本文只写 V3-3 新增或改变的契约；没有提到的照上游。与上游不同处集中在 §10。
 

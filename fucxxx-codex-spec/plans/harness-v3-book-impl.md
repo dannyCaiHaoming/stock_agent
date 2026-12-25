@@ -1,7 +1,7 @@
 # MVP V3-2：自主组合决策 plan
 
 类型：实现
-依据：[designs/harness-v3-book.md](../designs/harness-v3-book.md) 第 3.1 版全文（以下“设计”）；上游 [designs/harness-v3.md](../designs/harness-v3.md) 第 2.3 版 §5.4、§5.5、§8、§9；[designs/harness-v3-forward.md](../designs/harness-v3-forward.md) §6.3（只用其中的配对距离、`r60`、`σ60` 定义）；[designs/harness-v3-mission.md](../designs/harness-v3-mission.md)（V3-1 已实现的契约）。
+依据：[designs/harness-v3-book.md](../designs/harness-v3-book.md) 第 3.2 版全文（以下“设计”）；上游 [designs/harness-v3.md](../designs/harness-v3.md) 第 2.4 版 §5.4、§5.5、§8、§9；[designs/harness-v3-forward.md](../designs/harness-v3-forward.md) §6.3（只用其中的配对距离、`r60`、`σ60` 定义）；[designs/harness-v3-mission.md](../designs/harness-v3-mission.md)（V3-1 已实现的契约）。
 依据版本：代码 `main` @ affaaef，V3 代码摘要 `6556eb52…`；设计文档为 2026-12-25 的工作区版本。
 执行者／工作区：主会话（Opus）实现，主工作区，不开分支。
 状态：待执行。**2027-01-08 23:35 JST 最后一个实时日结算并生成预演报告之前，不得改动任何 V3 代码**（改动会使计划 `b90f2a90…` 失效）。
@@ -12,7 +12,7 @@
 - 作用点：输入（去掉题单与机械信号，补调查包）→ 提交格式（候选清单）→ 执行层（`AgentBook`）→ 次日输入。
 - 必须保留：路线 A 与冻结引擎逐日一致；路线 B 的投影、排队与结算结果不变；V1、V2.1 冻结文件逐字节不变，`scripts/harness-v2.py verify` 通过；`product/arena/`、`product/arena_v2/` 不改；V3-1 的签发链、宿主事务、隔离探针与受理规则不变；正式清单的结果级隔离。
 - 本次不做：V3-3 的登记、统计与续跑规则；持有中退市的结算；联网检索；新的数据来源；真实模型试验本身（另需实验卡）。
-- 授权：用户 2026-12-25 批准设计 §11 的 4 项与 §11.1 的 3 项。暂停点：① 防泄漏核心分歧两轮未决；② commit、push；③ 任何调用模型的运行；④ 新的定时任务。
+- 授权：用户 2026-12-25 批准设计 §11 的 4 项、§11.1 的 3 项与 §11.2 的 3 项。暂停点：① 防泄漏核心分歧两轮未决；② commit、push；③ 任何调用模型的运行；④ 新的定时任务。
 - 产物只放 `.local/runs/harness-v3-book/`。V3 代码一改，warmup 与预演实验都要另起新名，不拼接。
 
 ## 1. 工作安排
@@ -25,7 +25,7 @@
 | **T2 账本核心与等价** | 设计 §3、§4.1、§4.3、§4.4、§7.2；依赖 T1 | 新 `product/arena_v3/book.py` | 公司行动、机械离场、估值、收盘次序、多批次强制离场、缺字段规则、状态序列化与摘要；**先写成交指令注入的等价测试**：T0006 六年真实成交，现金、权益、持仓、离场（日期、价格、原因）、成本与 `Engine2` 逐日差 ≤ 1e-6 美元；五个指定变异都使它失败 |
 | **T3 预留、额度与成交** | 设计 §4.2；依赖 T2 | `book.py` | `reserve`、`quotas`、`fill_shares` 是纯函数；全部手算例；9 种动作的生命周期；`REPLACE` 两腿事务；加仓父仓位清空；重试窗口；每个拒绝代码一正一反 |
 | **T4 提交格式 v2 与研究下限** | 设计 §1.5、§1.6、§2 | `mission/validate.py`、新 `mission/floor.py`、`mission/reconcile.py` | `context_v2()` 由服务器与宿主共用；按 `schema` 分派，v1 存档仍可校验；整份拒绝与单动作拒绝的代码集合不相交；下限只对 C，宿主按冻结日志前缀重算 |
-| **T5 投影、证据编号与提示** | 设计 §1.3；防泄漏核心 | `mission/inputs.py`、`mission/evidence.py`、`mission/calc.py`、`mission_server.py`、`mission/prompts.py`、`prompts/` | `project()` 先于一切；会话内编号 `e1`…直接传入计算函数；返回、错误、回执按字段白名单；提示拆为 `common.md`、`format_B.md`、`format_CD.md`、`method_*.md`，C、D 只在方法段不同（字节差分） |
+| **T5 投影、证据编号与提示** | 设计 §1.3、§1.7；防泄漏核心 | `mission/inputs.py`、`mission/evidence.py`、`mission/calc.py`、`mission_server.py`、`mission/prompts.py`、`prompts/` | `project()` 先于一切；会话内编号 `e1`…直接传入计算函数；返回、错误、回执按字段白名单；提示拆为 `common.md`、`format_B.md`、`format_CD.md`、`method_*.md`，C、D 只在方法段不同（字节差分）；`method_C.md` 与设计 §1.7 登记的摘要逐字节一致，`sources_C.json` 升为 `method_sources/v2`；正文提到的工具、字段与政策数值都能在工具清单、格式与 `policy/v2` 里找到；搬入后删除 `designs/harness-v3-method-C.md` 并改设计里的链接 |
 | **T6 调查包** | 设计 §1.4；依赖 T1 | 新 `mission/survey.py`；`mission_server.py` 加 `get_survey` | 四组，不含机械信号；同一版本重算逐字节一致；构造函数的参数里没有原面板、磁带、节点或题目 |
 | **T7 每日流程** | 设计 §5；依赖 T3–T6 | `mission/rehearsal.py`、`mission/attempts.py`、`mission/visible.py` | 启动：重放 C、D 账本 → 私有输入 → 计划写入四类摘要；服务器与宿主都从受保护状态重生成私有输入并逐字节比较；结算：C、D 各写一行 `book_day/v1`，每日一次、有锚点、可恢复；四个摘要逐日核对；T12 的配对对照写入日记录后不可改 |
 | **T8 影子仓** | 设计 §6；依赖 T2 | 新 `product/arena_v3/shadow.py` | 直接调用 `book` 的批次推进（`scope="lot"`），不另写止损逻辑；单独的对冲批次不被检查点回补；两者都结束后才有配对结果 |
