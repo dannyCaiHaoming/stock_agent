@@ -208,6 +208,6 @@ flowchart LR
 
 ## 11. Harness V3（2026-12-14 起，草案）
 
-用户 2026-12-14 指令：在 V2.1 基础上发展自主交易决策与资本分配能力，V2.1 正式门槛与冻结资产不变，新增隔离的 V3 实验账户。总设计与只读评审见 [designs/harness-v3.md](designs/harness-v3.md)（第 2.2 版；§11 用户 2026-12-14 全部采纳推荐，§11.1 用户 2026-12-25 批准 V3-2 的 4 项决定）；问题核实见 [evidence/harness-v3-review.md](evidence/harness-v3-review.md)。要点：只做前瞻；同一冻结数据版本、机械路线差分等价、决策与成交可重放三个前提先行；预测、决策、经济价值三层分别下结论；MVP V3-0 → V3-1a → V3-1 → V3-2 → V3-3，V3-4 只由真实失败驱动。
+用户 2026-12-14 指令：在 V2.1 基础上发展自主交易决策与资本分配能力，V2.1 正式门槛与冻结资产不变，新增隔离的 V3 实验账户。总设计与只读评审见 [designs/harness-v3.md](designs/harness-v3.md)（第 2.3 版；§11 用户 2026-12-14 全部采纳推荐，§11.1、§11.2 用户 2026-12-25 批准 V3-2 的 4 项与 V3-3 的 7 项决定）；问题核实见 [evidence/harness-v3-review.md](evidence/harness-v3-review.md)。要点：只做前瞻；同一冻结数据版本、机械路线差分等价、决策与成交可重放三个前提先行；预测、决策、经济价值三层分别报告，正式实验为期一年，经济价值只作描述；MVP V3-0 → V3-1a → V3-1 → V3-2 → V3-3，V3-4 只由真实失败驱动。
 
-状态（2026-12-25）：V3-0 完成；V3-1a 完成（[验收](evidence/harness-v3-mvp1a-acceptance.md)，实现审计收口 APPROVE）；V3-1 子设计 [designs/harness-v3-mission.md](designs/harness-v3-mission.md) 第 2.1 版，实现收口，预演 10 个历史日 30／30 通过（[证据](evidence/harness-v3-mvp1-acceptance.md)），等实时 3 日 2027-01-05 至 01-07；V3-2 子设计 [designs/harness-v3-book.md](designs/harness-v3-book.md) 审计收口并获批准，实现待 2027-01-08 预演收口后开始；V3-3 未开始。
+状态（2026-12-25）：V3-0 完成；V3-1a 完成（[验收](evidence/harness-v3-mvp1a-acceptance.md)，实现审计收口 APPROVE）；V3-1 子设计 [designs/harness-v3-mission.md](designs/harness-v3-mission.md) 第 2.1 版，实现收口，预演 10 个历史日 30／30 通过（[证据](evidence/harness-v3-mvp1-acceptance.md)），等实时 3 日 2027-01-05 至 01-07；V3-2 子设计 [designs/harness-v3-book.md](designs/harness-v3-book.md) 审计收口并获批准，实现待 2027-01-08 预演收口后开始；V3-3 子设计 [designs/harness-v3-forward.md](designs/harness-v3-forward.md) 审计收口并获批准，待 V3-2 实现与试验之后实施。
